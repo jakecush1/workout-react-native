@@ -9,7 +9,7 @@ import { TEMPLATE_BY_ID } from "../data/templates.js";
 import { EXERCISE_BY_ID } from "../data/exercises.js";
 import { assignWeekdays } from "../lib/schedule.js";
 import { generatePlan } from "../lib/generator.js";
-import { allow } from "../lib/rateLimit.js";
+import { allow, builtInAllowance } from "../lib/rateLimit.js";
 import { generatePlanWithAI, parseUserCredential, resolveAppProviders, toAiError } from "../lib/ai.js";
 
 export const plansRouter = Router();
@@ -121,6 +121,9 @@ plansRouter.post("/generate", async (req, res) => {
         "AI isn't available right now, so we built a plan with our standard generator. You can link your own AI account in Profile > AI coach.";
     } else if (!allow(`plan:${userId}`, 10, 60 * 60_000)) {
       notice = "You've generated a lot of AI plans in the last hour, so we built this one with our standard generator.";
+    } else if (!linked && builtInAllowance(userId)) {
+      notice =
+        "The free AI coach has reached its limit for today, so we built this plan with our standard generator. You can link your own AI account in Profile > AI coach.";
     } else {
       try {
         ({ draft } = await generatePlanWithAI(

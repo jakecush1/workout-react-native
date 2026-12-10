@@ -1,10 +1,10 @@
 import { useState } from "react";
-import { Alert } from "react-native";
 import { useRouter } from "expo-router";
 import { api, errorMessage } from "./api";
 import { activeWorkoutStore, clearActiveWorkout, startWorkoutFromDay } from "./activeWorkout";
 import { useUser } from "./auth";
 import type { Plan, PlanDay, SetEntry } from "./types";
+import { Alert } from "./alert";
 
 type LastSets = Record<string, { sets: SetEntry[] }>;
 

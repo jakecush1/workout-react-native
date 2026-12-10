@@ -43,7 +43,13 @@ export interface RequestOptions {
 
 async function request<T>(method: string, path: string, body?: unknown, { timeoutMs = 30_000, headers }: RequestOptions = {}): Promise<T> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  // Remembered here because the error thrown for an aborted request isn't the same everywhere:
+  // browsers call it an AbortError, the fetch built into the phone app doesn't.
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
   let res: Response;
   try {
     res = await fetch(API_URL + path, {
@@ -58,9 +64,8 @@ async function request<T>(method: string, path: string, body?: unknown, { timeou
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
-  } catch (e) {
-    const aborted = e instanceof Error && e.name === "AbortError";
-    throw new ApiError(0, aborted ? "The request timed out. Please try again." : `Can't reach the server at ${API_URL}. Is it running?`);
+  } catch {
+    throw new ApiError(0, timedOut ? "The request timed out. Please try again." : `Can't reach the server at ${API_URL}. Is it running?`);
   } finally {
     clearTimeout(timer);
   }

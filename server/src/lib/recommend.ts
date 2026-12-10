@@ -48,14 +48,16 @@ export function recommendTemplates(f: TemplateFilter): ScoredTemplate[] {
         } else if (diff > 0) score -= diff * 12; // too advanced is worse than too easy
         else score -= 4;
       }
-      if (f.focus?.length) {
-        const hits = f.focus.filter((m) => t.focus.includes(m));
+      const hits = (f.focus ?? []).filter((m) => t.focus.includes(m));
+      if (hits.length) {
         // Reward overlap, plus extra when the template specializes in those muscles.
         score += hits.length * 10 + (hits.length / t.focus.length) * 20;
-        if (hits.length) reasons.push(`Targets ${hits.join(", ").replace(/_/g, " ")}`);
+        reasons.push(`Targets ${hits.join(", ").replace(/_/g, " ")}`);
       }
-      // A single-area plan (core only, say) shouldn't outrank a balanced program unless the user asked for that area.
-      if (t.specialty && !f.focus?.some((m) => t.focus.includes(m))) score -= 25;
+      // A single-area plan (core only, say) shouldn't outrank a balanced program unless that area is
+      // all the person asked for. Asking for chest and core is not a request for a core-only plan.
+      const askedForJustThis = !!f.focus?.length && hits.length === f.focus.length;
+      if (t.specialty && !askedForJustThis) score -= 25;
       return { template: t, score, reasons };
     })
     .sort((a, b) => b.score - a.score);

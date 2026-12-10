@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Alert, Text } from "react-native";
+import { Text } from "react-native";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Card, ErrorView, Field, IconButton, Loading, Row, Screen, SectionTitle, Small } from "../components/ui";
 import { LineChart } from "../components/charts";
@@ -9,6 +9,7 @@ import { relativeDay, shortDate } from "../lib/dates";
 import type { BodyMetric, User } from "../lib/types";
 import { formatWeight, fromDisplayWeight, toDisplayWeight, weightUnit } from "../lib/units";
 import { colors } from "../lib/theme";
+import { Alert } from "../lib/alert";
 
 export default function BodyWeight() {
   const user = useUser();

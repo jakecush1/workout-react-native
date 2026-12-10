@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Alert, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Badge, Button, Card, ErrorView, Loading, Row, Screen, SectionTitle, Small } from "../../../components/ui";
@@ -10,6 +10,7 @@ import { useUser } from "../../../lib/auth";
 import { DEFAULT_WEEKDAYS, EQUIPMENT_LABEL, GOAL_LABEL, MUSCLE_LABEL } from "../../../lib/labels";
 import type { Plan, TemplateDetail } from "../../../lib/types";
 import { colors } from "../../../lib/theme";
+import { Alert } from "../../../lib/alert";
 
 export default function TemplateScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();

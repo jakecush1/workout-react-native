@@ -129,6 +129,11 @@ const MSG = {
   planNoAi: "AI isn't available right now, so we built a plan with our standard generator. You can link your own AI account in Profile > AI coach.",
   planInstead: " We built a plan with our standard generator instead.",
   planLimit: "You've generated a lot of AI plans in the last hour, so we built this one with our standard generator.",
+  noQuestion: "Type a question for the coach first.",
+  longQuestion: "That message is too long. Keep it under 4000 characters.",
+  dailyPerson: "You've reached today's limit for the free AI coach. Try again tomorrow, or link your own AI account in Profile > AI coach.",
+  dailyEveryone: "The free AI coach has reached its limit for today. Try again tomorrow, or link your own AI account in Profile > AI coach.",
+  planDaily: "The free AI coach has reached its limit for today, so we built this plan with our standard generator. You can link your own AI account in Profile > AI coach.",
 };
 
 type Code = "ai_auth" | "ai_billing" | "ai_rate_limit" | "ai_model" | "ai_bad_request" | "ai_timeout" | "ai_unavailable" | "ai_bad_output";
@@ -180,6 +185,7 @@ const UPSTREAM_TEXT = [
   "mock-upstream", "Incorrect API key provided", "invalid_api_key", "exceeded your current quota", "insufficient_quota", "Rate limit reached",
   "rate_limit_exceeded", "Unsupported parameter", "structured output is unavailable", "does not support thinking", "Unrecognized request argument",
   "authentication_error", "invalid x-api-key", "credit balance", "rate_limit_error", "req_mock", "org-mock", "<think>", "secret plan",
+  "decommissioned", "not a valid model",
 ];
 
 // ---------------------------------------------------------------------------------------------
@@ -203,6 +209,9 @@ let library: { id: string; cardio: boolean }[] = [];
 
 const APP_KEY = "sk-test-ok-app"; // the built-in (server-side) key for the OpenAI-compatible mock
 const HANG_KEY = "sk-test-hang";
+// Never answers either. Unlike HANG_KEY it is not used by the long-running timeout case, so its calls show up in a case's own provider calls.
+const STALL_KEY = "sk-test-stall";
+const CLAUDE_STALL_KEY = "sk-ant-test-stall";
 // The app's shared Claude client may keep the key it saw when it was created, so every built-in
 // Claude case uses this one key and switches the mock's behaviour with claudeAppMode instead.
 const CLAUDE_APP_KEY = "sk-ant-test-app";
@@ -336,13 +345,21 @@ interface Prompt {
  * A valid plan: exercise ids come from the library text in the prompt, the day count from the request
  * (generate() passes it on, because how the prompt words it is not part of the contract either).
  */
-function mockPlan(c: Prompt, options: { unknownExercise?: boolean } = {}): Json {
+interface PlanQuirks {
+  unknownExercise?: boolean;
+  /** More (or fewer) days than were asked for. */
+  dayDelta?: number;
+  /** Values left out or written as null, and rows that are not exercises at all. */
+  oddRows?: boolean;
+}
+
+function mockPlan(c: Prompt, options: PlanQuirks = {}): Json {
   let ids = libraryIdsIn(c.system);
   if (ids.length === 0) {
     note("a plan prompt contained no exercise id the mock could recognise, so the mock plan used ids of its own");
     ids = library.length ? library.slice(0, 12).map((e) => e.id) : ["mock-missing-library"];
   }
-  const days = planDays ?? 3;
+  const days = Math.max(1, (planDays ?? 3) + (options.dayDelta ?? 0));
   const perDay = 4;
   const plan = {
     name: "Mock AI Plan",
@@ -363,6 +380,13 @@ function mockPlan(c: Prompt, options: { unknownExercise?: boolean } = {}): Json 
     if (Array.isArray(firstDay) && firstDay.length) firstDay.push({ ...firstDay[0], exerciseId: UNKNOWN_EXERCISE });
     else note("the mock could not add a made-up exercise to its plan, so the filtering check proved nothing");
   }
+  if (options.oddRows) {
+    if (Array.isArray(firstDay) && firstDay.length >= 2) {
+      Object.assign(firstDay[0], { sets: null, reps: null, restSec: null });
+      for (const field of ["sets", "reps", "restSec"]) delete firstDay[1][field];
+      firstDay.push({ exerciseId: null, sets: 3, reps: "10" }, "rest day");
+    } else note("the mock could not add odd rows to its plan, so the lenient-reading check proved nothing");
+  }
   return fitted;
 }
 
@@ -381,7 +405,7 @@ function openAiAnswer(selector: string, c: Prompt): Answer {
     },
   });
   const fail = (status: number, error: Json): Answer => ({ status, json: { error } });
-  const normal = (options: { unknownExercise?: boolean } = {}) => done(c.plan ? JSON.stringify(mockPlan(c, options)) : "Mock reply");
+  const normal = (options: PlanQuirks = {}) => done(c.plan ? JSON.stringify(mockPlan(c, options)) : "Mock reply");
   const unsupported = (bad: string, good: string) =>
     fail(400, { message: `Unsupported parameter: '${bad}' is not supported with this model. Use '${good}' instead.`, type: "invalid_request_error", param: bad, code: "unsupported_parameter" });
   const thinking = { reasoning: "Let me think this through step by step before I answer." };
@@ -447,7 +471,22 @@ function openAiAnswer(selector: string, c: Prompt): Answer {
     case "sk-test-garbage":
       return done(c.plan ? "I could not write a plan today, sorry." : "Mock reply");
     case HANG_KEY:
+    case STALL_KEY:
       return "hang";
+    // A model that was retired or never existed, answered with something other than a 404.
+    case "sk-test-retired":
+      return fail(400, { message: "mock-upstream: The model `mock-old` has been decommissioned and is no longer supported.", type: "invalid_request_error", code: "model_decommissioned" });
+    case "sk-test-invalidmodel":
+      return fail(400, { message: "mock-upstream: mock-old is not a valid model ID", code: 400 });
+    case "sk-test-gone":
+      return fail(410, { message: "mock-upstream: this model has been removed" });
+    // Plans that don't follow the request.
+    case "sk-test-fewdays":
+      return normal({ dayDelta: -1 });
+    case "sk-test-extradays":
+      return normal({ dayDelta: 2 });
+    case "sk-test-oddrows":
+      return normal({ oddRows: true });
     case "model:mock-rejects-effort":
       return body?.reasoning_effort !== undefined ? fail(400, { message: "Unrecognized request argument supplied: reasoning_effort", type: "invalid_request_error" }) : normal();
     case "model:mock-no-thinking":
@@ -576,6 +615,7 @@ function startClaudeMock(): Server {
       const system = textOf(body?.system);
       const record: Seen = { mock: "anthropic", route: "anthropic", headers: q.headers, key, body, plan: /exercise library/i.test(system), answered: 0 };
       seen.push(record);
+      if (key === CLAUDE_STALL_KEY) return; // stays silent: the app has to give up by itself
       const answer = tooMany(key)
         ? { status: 401, headers: {}, json: { type: "error", error: { type: "authentication_error", message: "mock-upstream: too many provider calls for one API request" } } }
         : claudeAnswer(key, { body, plan: record.plan, system });
@@ -859,13 +899,15 @@ async function main() {
   // a port nothing listens on, so the Ollama running on this machine is never detected or called.
   Object.assign(BASELINE, {
     ANTHROPIC_API_KEY: "", ANTHROPIC_AUTH_TOKEN: "", ANTHROPIC_BASE_URL: claudeUrl, ANTHROPIC_MODEL: "",
+    LINKED_ANTHROPIC_BASE_URL: claudeUrl,
     OPENAI_BASE_URL: "", OPENAI_MODEL: "", OPENAI_API_KEY: "",
     LINKED_OPENAI_BASE_URL: `${openAiUrl}/openai/v1`, LINKED_OPENAI_MODEL: "gpt-test-mini",
     GEMINI_API_KEY: "", GEMINI_BASE_URL: `${openAiUrl}/gemini/v1beta/openai`, GEMINI_MODEL: "",
     GROQ_API_KEY: "", GROQ_BASE_URL: `${openAiUrl}/groq/openai/v1`, GROQ_MODEL: "",
     OPENROUTER_API_KEY: "", OPENROUTER_BASE_URL: `${openAiUrl}/openrouter/api/v1`, OPENROUTER_MODEL: "",
     OLLAMA_URL: deadUrl, OLLAMA_MODEL: "",
-    AI_RATE_LIMIT: "off",
+    AI_RATE_LIMIT: "off", AI_DAILY_LIMIT: "", AI_DAILY_LIMIT_PER_PERSON: "",
+    AI_CHAT_TIMEOUT_MS: "", AI_PLAN_TIMEOUT_MS: "", AI_VERIFY_TIMEOUT_MS: "",
   });
   const atImport: Record<string, string> = { ...BASELINE, ANTHROPIC_API_KEY: CLAUDE_APP_KEY }; // see CLAUDE_APP_KEY
   env(atImport);
@@ -1307,6 +1349,116 @@ async function main() {
     expectUpstream(r, "after one retry whose limit is capped at 16000 (8000 x 4 would be 32000)", (u) => [!equal(u.map((q) => q.body?.max_tokens), [8000, 16000]) && `max_tokens per call: ${show(u.map((q) => q.body?.max_tokens))}`]);
   });
 
+  await group("long conversations", async () => {
+    // The app sends the conversation along with every question: user, coach, user, ... ending with the new question.
+    const conversation = (length: number): Json[] =>
+      Array.from({ length }, (_, i) => ({ role: i % 2 === 0 ? "user" : "assistant", content: `${i % 2 === 0 ? "Question" : "Answer"} ${i}` }));
+    const passedOn = (q?: Seen): Json[] => (q?.body?.messages ?? []).filter((m: Json) => m?.role !== "system");
+    const window = (u: Seen[], what: string) => {
+      const sent = passedOn(u[0]);
+      return [
+        u.length !== 1 && `expected exactly 1 provider call, saw ${u.length}`,
+        sent.length !== 19 && `${what}: ${sent.length} messages were passed on, expected the last 19`,
+        sent[0]?.role !== "user" && `${what}: the conversation opened with the ${sent[0]?.role}`,
+        textOf(sent[0]?.content) !== "Question 26" && `${what}: the first message was ${show(sent[0]?.content)}`,
+        textOf(sent[sent.length - 1]?.content) !== "Question 44" && `${what}: the last message was ${show(sent[sent.length - 1]?.content)}`,
+      ];
+    };
+
+    env({ GROQ_API_KEY: APP_KEY });
+    let r = await chat(undefined, { body: { messages: conversation(45) } });
+    expectBody(r, 200, { reply: "Mock reply" }, "the 23rd question of a conversation (45 messages) is answered, not refused");
+    expectUpstream(r, "the provider is shown the most recent turns only, starting with something the person said", (u) => window(u, "built-in"));
+    r = await chat(["anthropic", "sk-ant-test-ok"], { body: { messages: conversation(45) } });
+    expectBody(r, 200, { reply: "Mock Claude reply" }, "the same conversation with a Claude key is answered");
+    expectUpstream(r, "and Claude's conversation starts with the user too", (u) => window(u, "Claude"));
+    r = await chat(undefined, { body: { messages: conversation(21) } });
+    expectUpstream(r, "the 11th question (21 messages): the window never opens with a coach reply", (u) => [
+      r.status !== 200 && `the API answered ${r.status}`,
+      passedOn(u[0])[0]?.role !== "user" && `the conversation opened with the ${passedOn(u[0])[0]?.role}`,
+    ]);
+
+    const longReply = [{ role: "user", content: "Tell me everything." }, { role: "assistant", content: "x".repeat(9000) }, { role: "user", content: "And in short?" }];
+    r = await chat(undefined, { body: { messages: longReply } });
+    expectBody(r, 200, { reply: "Mock reply" }, "a conversation that holds a 9000-character coach reply is still answered");
+    expectUpstream(r, "the long reply is cut to 4000 characters on its way to the provider", (u) => [
+      textOf(passedOn(u[0])[1]?.content).length !== 4000 && `it was passed on with ${textOf(passedOn(u[0])[1]?.content).length} characters`,
+    ]);
+
+    r = await chat(undefined, { body: { messages: [{ role: "user", content: "y".repeat(4001) }] } });
+    expectBody(r, 400, { error: MSG.longQuestion }, "a new question over 4000 characters -> 400 with a plain sentence");
+    check(r.upstream.length === 0, "and no provider was called", `provider calls: ${describeUpstream(r.upstream)}`);
+    r = await chat(undefined, { body: { messages: [{ role: "user", content: "   " }] } });
+    expectBody(r, 400, { error: MSG.noQuestion }, "an empty question -> 400 with a plain sentence");
+    r = await chat(undefined, { body: { messages: [{ role: "user", content: "Hi" }, { role: "assistant", content: "Hello" }] } });
+    expectBody(r, 400, { error: MSG.noQuestion }, "a conversation that does not end with a question -> 400");
+  });
+
+  await group("retired models", async () => {
+    const cases = [["sk-test-retired", '400 "model_decommissioned"'], ["sk-test-invalidmodel", '400 "not a valid model ID"'], ["sk-test-gone", "410"]] as const;
+    for (const [key, what] of cases) {
+      env({ GROQ_API_KEY: APP_KEY });
+      expectAiError(await chat(["groq", key]), "ai_model", "user", "Groq", `linked account, ${what}`);
+      env({ GROQ_API_KEY: key, GEMINI_API_KEY: APP_KEY });
+      expectBody(await chat(), 200, { reply: "Mock reply", provider: GEMINI, source: "app" }, `built-in coach, ${what}: the chain moves on to the next provider`);
+    }
+    env();
+    const r = await generate(3, { ai: ["groq", "sk-test-retired"] });
+    expectDraft(r, "GENERATED", 3, friendly("ai_model", "user", "Groq") + MSG.planInstead, "a plan request to a retired model -> rule-based plan with the ai_model wording");
+    check(r.upstream.length === 1, "and a retired model is not asked again with another response format", `provider calls: ${describeUpstream(r.upstream)}`);
+  });
+
+  await group("plans that don't follow the request", async () => {
+    env();
+    let r = await generate(3, { ai: ["groq", "sk-test-oddrows"] });
+    expectDraft(r, "AI", 3, null, "rows that are not exercises are dropped without losing the day");
+    const first: Json[] = r.body?.draft?.days?.[0]?.exercises ?? [];
+    check(
+      first.length === 4 && first.slice(0, 2).every((e) => e?.sets === 3 && e?.reps === "10" && e?.restSec === 90),
+      "values the model left out or wrote as null get the defaults (3 sets of 10, 90 s rest)",
+      `first day: ${show(first.map((e) => ({ sets: e?.sets, reps: e?.reps, restSec: e?.restSec })))}`,
+    );
+    r = await generate(3, { ai: ["groq", "sk-test-extradays"] });
+    expectDraft(r, "AI", 3, null, "a plan with more days than were asked for is cut to the days asked for");
+    r = await generate(4, { ai: ["groq", "sk-test-fewdays"] });
+    expectDraft(r, "GENERATED", 4, friendly("ai_bad_output", "user", "Groq") + MSG.planInstead, "a plan with fewer days than were asked for -> rule-based plan with the ai_bad_output wording");
+    env({ GROQ_API_KEY: "sk-test-fewdays", GEMINI_API_KEY: APP_KEY });
+    r = await generate(4);
+    expectDraft(r, "AI", 4, null, "with a second built-in provider, that one writes the plan instead");
+    expectUpstream(r, "after the first provider was asked once", (u) => [u.map((q) => q.route).join(", ") !== "groq, gemini" && `order was: ${u.map((q) => q.route).join(", ") || "nothing"}`]);
+  });
+
+  await group("time limits", async () => {
+    // Shortened, so the cases don't sit through the real 100 s (chat) and 150 s (plan).
+    const within = (r: ApiResult, from: number, to: number, label: string) => check(r.ms >= from && r.ms <= to, label, `it took ${r.ms} ms`);
+
+    env({ AI_CHAT_TIMEOUT_MS: "4000", GROQ_API_KEY: STALL_KEY, GEMINI_API_KEY: APP_KEY });
+    let r = await chat();
+    expectBody(r, 200, { reply: "Mock reply", provider: GEMINI, source: "app" }, "a built-in provider that never answers is given up on while there is still time for the next one");
+    within(r, 2600, 3600, "it was given 70% of the 4 s limit, not all of it");
+
+    env({ AI_CHAT_TIMEOUT_MS: "2000", GROQ_API_KEY: STALL_KEY, GEMINI_API_KEY: APP_KEY });
+    r = await chat();
+    expectAiError(r, "ai_timeout", "app", "Groq", "with too little time left for another attempt, the first provider's timeout is reported");
+    check(!r.upstream.some((q) => q.route === "gemini"), "and the next provider is not started", `provider calls: ${describeUpstream(r.upstream)}`);
+    within(r, 1200, 1900, "without waiting for the full limit");
+
+    env({ AI_CHAT_TIMEOUT_MS: "2000" });
+    r = await chat(["groq", STALL_KEY]);
+    expectAiError(r, "ai_timeout", "user", "Groq", "a linked account that never answers a chat");
+    within(r, 1800, 2800, "the answer comes at the time limit");
+
+    r = await chat(["anthropic", CLAUDE_STALL_KEY]);
+    expectAiError(r, "ai_timeout", "user", "Claude", "a Claude call that never answers");
+    within(r, 1800, 2800, "the SDK's own retry of a timed-out request does not double the wait");
+    check(r.upstream.length === 1, "and the request is sent once", `provider calls: ${describeUpstream(r.upstream)}`);
+
+    env({ AI_PLAN_TIMEOUT_MS: "2000" });
+    r = await generate(3, { ai: ["groq", STALL_KEY] });
+    expectDraft(r, "GENERATED", 3, friendly("ai_timeout", "user", "Groq") + MSG.planInstead, "a plan request to a provider that never answers -> rule-based plan with the ai_timeout wording");
+    within(r, 1800, 2900, "in time for the app, which waits longer than the limit");
+  });
+
   await group("claude through the Anthropic SDK (3.4)", async () => {
     const ask = (key: string) => chat(["anthropic", key]);
     const betas = (q?: Seen) => String(q?.headers["anthropic-beta"] ?? "");
@@ -1355,8 +1507,10 @@ async function main() {
     r = await ask("sk-ant-test-refusal");
     check(r.status === 200 && typeof r.body?.reply === "string" && r.body.reply.trim().length > 0, 'stop_reason "refusal" -> 200 with the canned sentence as the reply', `actual: ${r.status} ${clip(safe(r.text))}`);
 
-    env({ ANTHROPIC_BASE_URL: deadUrl });
+    env({ LINKED_ANTHROPIC_BASE_URL: deadUrl });
     expectAiError(await ask("sk-ant-test-ok"), "ai_unavailable", "user", "Claude", "Claude cannot be reached at all");
+    env({ ANTHROPIC_BASE_URL: deadUrl });
+    expectBody(await ask("sk-ant-test-ok"), 200, { reply: "Mock Claude reply", source: "user" }, "a linked Claude key goes to LINKED_ANTHROPIC_BASE_URL, never to the built-in ANTHROPIC_BASE_URL");
     env();
 
     r = await generate(3, { ai: ["anthropic", "sk-ant-test-ok"] });
@@ -1428,6 +1582,9 @@ async function main() {
       const other = await registerUser("other");
       const mine: CallOptions = { as: limited };
 
+      // Requests that are refused for what they say must not use up the allowance.
+      for (let i = 0; i < 3; i++) await chat(["groq", "sk-test-ok"], { ...mine, body: { messages: [{ role: "user", content: " " }] } });
+
       let allowed = 0;
       let refusal: ApiResult | null = null;
       for (let i = 0; i < 30; i++) {
@@ -1435,7 +1592,7 @@ async function main() {
         if (r.status === 200) allowed++;
         else refusal ??= r;
       }
-      check(allowed === 30, "30 chat calls in a row are allowed", `only ${allowed} of 30 were answered`, refusal && `first refusal: ${refusal.status} ${clip(safe(refusal.text))}`);
+      check(allowed === 30, "30 chat calls in a row are allowed (3 empty questions before them did not count)", `only ${allowed} of 30 were answered`, refusal && `first refusal: ${refusal.status} ${clip(safe(refusal.text))}`);
       let r = await chat(["groq", "sk-test-ok"], mine);
       expectError(r, 429, "too_many_requests", MSG.chatLimit, "the 31st chat call in the window -> 429 too_many_requests");
       check(r.upstream.length === 0, "and the refused call never reaches the provider", `provider calls: ${describeUpstream(r.upstream)}`);
@@ -1458,10 +1615,23 @@ async function main() {
       expectDraft(r, "GENERATED", 3, MSG.planLimit, "the 11th AI plan does not fail: rule-based plan with the notice from 2.6");
       check(r.upstream.length === 0, "and the provider is not called for it", `provider calls: ${describeUpstream(r.upstream)}`);
 
+      // The built-in coach also has a daily allowance, per person and for everybody together.
+      const daily: CallOptions = { as: await registerUser("daily") };
+      Object.assign(process.env, { GROQ_API_KEY: APP_KEY, AI_DAILY_LIMIT_PER_PERSON: "2" });
+      for (let i = 0; i < 2; i++) expectBody(await chat(undefined, daily), 200, { source: "app" }, `built-in chat ${i + 1} of a daily allowance of 2 is answered`);
+      r = await chat(undefined, daily);
+      expectError(r, 429, "too_many_requests", MSG.dailyPerson, "the next built-in chat that day -> 429 too_many_requests");
+      check(r.upstream.length === 0, "and the provider is not called for it", `provider calls: ${describeUpstream(r.upstream)}`);
+      r = await generate(3, daily);
+      expectDraft(r, "GENERATED", 3, MSG.planDaily, "a built-in AI plan past the allowance does not fail: rule-based plan with a notice");
+      expectBody(await chat(["groq", "sk-test-ok"], daily), 200, { source: "user" }, "a linked account is not held to the built-in coach's allowance");
+      Object.assign(process.env, { AI_DAILY_LIMIT_PER_PERSON: "", AI_DAILY_LIMIT: "2" });
+      expectError(await chat(undefined, { as: other }), 429, "too_many_requests", MSG.dailyEveryone, "the allowance for everybody together: another person is refused once it is used up");
+
       process.env.AI_RATE_LIMIT = "off";
       expectBody(await chat(["groq", "sk-test-ok"], mine), 200, { reply: "Mock reply" }, "AI_RATE_LIMIT=off is read per call: the limited user can chat again");
     } finally {
-      process.env.AI_RATE_LIMIT = "off";
+      env();
     }
   });
 

@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Alert, FlatList, Pressable, ScrollView, Text, View } from "react-native";
+import { FlatList, Pressable, ScrollView, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Ionicons } from "@expo/vector-icons";
@@ -10,6 +10,7 @@ import { MUSCLES, MUSCLE_LABEL } from "../lib/labels";
 import { exercisePicker } from "../lib/pickers";
 import type { Exercise, ExerciseType, MuscleGroup } from "../lib/types";
 import { colors, space } from "../lib/theme";
+import { Alert } from "../lib/alert";
 
 export default function ExercisePicker() {
   const router = useRouter();

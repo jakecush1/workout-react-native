@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Alert, Linking, Switch, Text, View } from "react-native";
+import { Linking, Switch, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import { Ionicons } from "@expo/vector-icons";
@@ -12,6 +12,7 @@ import { getReminderSettings, requestReminderPermission, saveReminderSettings, s
 import type { Plan } from "../../lib/types";
 import { formatHeight, formatWeight } from "../../lib/units";
 import { colors, space } from "../../lib/theme";
+import { Alert } from "../../lib/alert";
 
 const formatHour = (h: number) => `${h % 12 === 0 ? 12 : h % 12} ${h < 12 ? "AM" : "PM"}`;
 

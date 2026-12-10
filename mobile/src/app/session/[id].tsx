@@ -1,4 +1,4 @@
-import { Alert, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Badge, Card, ErrorView, IconButton, Loading, Row, Screen, Small, Stat } from "../../components/ui";
@@ -9,6 +9,7 @@ import { relativeDay, timeOfDay } from "../../lib/dates";
 import type { SetEntry, Units, WorkoutDetail } from "../../lib/types";
 import { formatDistance, formatDuration, formatVolume, toDisplayWeight, weightUnit } from "../../lib/units";
 import { colors, space } from "../../lib/theme";
+import { Alert } from "../../lib/alert";
 
 const EFFORT_LABEL: Record<number, string> = { 3: "Easy", 5: "Moderate", 7: "Hard", 9: "Very hard", 10: "All out" };
 

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Alert, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Ionicons } from "@expo/vector-icons";
@@ -11,6 +11,7 @@ import { draftHolder } from "../../lib/pickers";
 import { assistantAnswers } from "../../lib/assistantAnswers";
 import type { Plan, TemplateSummary } from "../../lib/types";
 import { colors } from "../../lib/theme";
+import { Alert } from "../../lib/alert";
 
 export default function Preview() {
   const user = useUser();

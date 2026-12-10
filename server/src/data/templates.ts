@@ -49,6 +49,7 @@ const timed = (exerciseId: string, minutes: number, notes?: string, sets = 1): T
   durationSec: minutes * 60,
   notes,
 });
+// Anything done for time rather than counted (planks, wall sits, 30 seconds of mountain climbers): logged in seconds.
 const hold = (exerciseId: string, sets: number, seconds: number, restSec = 45, notes?: string): TemplateExercise => ({
   exerciseId,
   sets,
@@ -174,7 +175,7 @@ export const TEMPLATES: WorkoutTemplate[] = [
     equipment: "DUMBBELLS",
     focus: ["full_body", "core"],
     days: [
-      { name: "Circuit A", exercises: [s("goblet-squat", 3, "15", 30), s("push-up", 3, "12", 30), s("dumbbell-row", 3, "12/arm", 30), s("kettlebell-swing", 3, "20", 30), s("mountain-climber", 3, "30s", 30), timed("jump-rope", 10, "Finisher: 30s on / 30s off")] },
+      { name: "Circuit A", exercises: [s("goblet-squat", 3, "15", 30), s("push-up", 3, "12", 30), s("dumbbell-row", 3, "12/arm", 30), s("kettlebell-swing", 3, "20", 30), hold("mountain-climber", 3, 30, 30), timed("jump-rope", 10, "Finisher: 30s on / 30s off")] },
       { name: "Circuit B", exercises: [s("walking-lunge", 3, "12/leg", 30), s("dumbbell-shoulder-press", 3, "12", 30), s("dumbbell-romanian-deadlift", 3, "15", 30), s("thruster", 3, "12", 30), s("bicycle-crunch", 3, "20", 30), timed("walk", 20, "Brisk incline walk")] },
       { name: "Circuit C", exercises: [s("step-up", 3, "12/leg", 30), s("incline-dumbbell-press", 3, "12", 30), s("burpee", 3, "10", 45), s("farmers-carry", 3, "40m", 45), s("russian-twist", 3, "20", 30), timed("interval-run", 15, "1 min fast / 1 min easy")] },
     ],
@@ -188,9 +189,9 @@ export const TEMPLATES: WorkoutTemplate[] = [
     equipment: "BODYWEIGHT",
     focus: ["full_body", "core", "quads"],
     days: [
-      { name: "Lower Body Burn", exercises: [s("jump-squat", 4, "15", 30), s("reverse-lunge", 4, "12/leg", 30), s("glute-bridge", 4, "20", 30), s("wall-sit", 3, "45s", 30), s("jumping-jacks", 3, "45s", 30)] },
+      { name: "Lower Body Burn", exercises: [s("jump-squat", 4, "15", 30), s("reverse-lunge", 4, "12/leg", 30), s("glute-bridge", 4, "20", 30), hold("wall-sit", 3, 45, 30), hold("jumping-jacks", 3, 45, 30)] },
       { name: "Upper Body & Core", exercises: [s("push-up", 4, "AMRAP", 45), s("pike-push-up", 3, "10", 45), s("inverted-row", 3, "10", 45), s("bench-dip", 3, "15", 30), hold("plank", 3, 45, 30), s("bicycle-crunch", 3, "20", 30)] },
-      { name: "Full Body HIIT", exercises: [s("burpee", 5, "10", 45), s("mountain-climber", 5, "40s", 20), s("jump-squat", 5, "12", 20), s("push-up", 5, "10", 20), s("jumping-jacks", 5, "40s", 20)] },
+      { name: "Full Body HIIT", exercises: [s("burpee", 5, "10", 45), hold("mountain-climber", 5, 40, 20), s("jump-squat", 5, "12", 20), s("push-up", 5, "10", 20), hold("jumping-jacks", 5, 40, 20)] },
       { name: "Cardio & Core", exercises: [timed("interval-run", 20, "1 min hard / 1 min easy"), s("dead-bug", 3, "10/side", 30), hold("side-plank", 3, 30, 20), s("russian-twist", 3, "20", 30)] },
     ],
   },
@@ -248,7 +249,7 @@ export const TEMPLATES: WorkoutTemplate[] = [
           s("v-up", 3, "10-12", 45, "Too hard? Tuck your knees in instead of keeping your legs straight."),
           hold("side-plank", 3, 30, 30, "Hip dips: lower your hip to tap the floor and lift again, 30 seconds each side."),
           s("superman", 3, "12", 30, "Pause for 2 seconds at the top of every rep."),
-          s("mountain-climber", 4, "30s", 20, "Fast feet, hips level with your shoulders."),
+          hold("mountain-climber", 4, 30, 20, "Fast feet, hips level with your shoulders."),
           hold("plank", 2, 60, 45, "Finish strong. End the set when your hips start to sag."),
         ],
       },

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Alert, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Ionicons } from "@expo/vector-icons";
@@ -13,6 +13,7 @@ import { useStartWorkout } from "../../lib/useStartWorkout";
 import type { ScheduledWorkout, WorkoutSummary } from "../../lib/types";
 import { formatVolume } from "../../lib/units";
 import { colors, space } from "../../lib/theme";
+import { Alert } from "../../lib/alert";
 
 export default function CalendarScreen() {
   const user = useUser();

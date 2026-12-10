@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Alert, Pressable, Text, TextInput, View } from "react-native";
+import { Pressable, Text, TextInput, View } from "react-native";
 import { Stack, useRouter } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { Ionicons } from "@expo/vector-icons";
@@ -24,6 +24,7 @@ import { exercisePicker } from "../lib/pickers";
 import type { PersonalRecord, SetEntry, Units, WorkoutSummary } from "../lib/types";
 import { clock, distanceUnit, formatDistance, formatDuration, formatVolume, formatWeight, toDisplayDistance, toDisplayWeight, weightUnit } from "../lib/units";
 import { colors, radius, space } from "../lib/theme";
+import { Alert } from "../lib/alert";
 
 type Phase = "logging" | "finishing" | "done";
 

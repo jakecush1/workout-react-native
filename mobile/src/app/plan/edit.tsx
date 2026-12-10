@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Alert, Text, TextInput, View } from "react-native";
+import { Text, TextInput, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button, Card, Chip, ChipGroup, Empty, Field, IconButton, Row, Screen, SectionTitle, Small, Stepper } from "../../components/ui";
@@ -8,16 +8,20 @@ import { WEEK_ORDER, WEEKDAYS_SHORT } from "../../lib/labels";
 import { draftHolder, exercisePicker } from "../../lib/pickers";
 import type { Exercise, Plan, PlanDay, PlanDraft, PlanExercise } from "../../lib/types";
 import { colors, radius, space } from "../../lib/theme";
+import { Alert } from "../../lib/alert";
 
 type EditDay = PlanDay & { key: string };
 let keySeq = 0;
 const k = () => `d${keySeq++}`;
 
+// Held for time, not counted. Keep in step with HOLD_EXERCISES in server/src/lib/generator.ts.
+const HOLDS = new Set(["plank", "side-plank", "wall-sit", "hollow-hold", "long-lever-plank"]);
+
 function defaultsFor(ex: Exercise): Omit<PlanExercise, "exercise" | "exerciseId"> {
   if (ex.type === "CARDIO" && (ex.equipment === "none" || ex.equipment === "machine")) {
     return { sets: 1, reps: "1", restSec: 0, durationSec: 20 * 60, distanceKm: null, notes: "" };
   }
-  if (ex.id === "plank" || ex.id === "side-plank" || ex.id === "wall-sit") {
+  if (HOLDS.has(ex.id)) {
     return { sets: 3, reps: "1", restSec: 45, durationSec: 30, distanceKm: null, notes: "" };
   }
   return { sets: 3, reps: "10", restSec: 90, durationSec: null, distanceKm: null, notes: "" };

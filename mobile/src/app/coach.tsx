@@ -16,6 +16,18 @@ interface Msg {
   failed?: boolean;
 }
 
+// The server shows the model only the most recent turns, and refuses a single message longer
+// than this, so there is no point in sending more. Older servers refuse longer conversations outright.
+const HISTORY_TURNS = 20;
+const MAX_MESSAGE_CHARS = 4000;
+
+/** What goes to the server: the end of the conversation, starting at something the person said. */
+function recentHistory(messages: Msg[]) {
+  let recent = messages.slice(-HISTORY_TURNS);
+  while (recent[0]?.role === "assistant") recent = recent.slice(1);
+  return recent.map(({ role, content }) => ({ role, content: content.slice(0, MAX_MESSAGE_CHARS) }));
+}
+
 const SUGGESTIONS = [
   "How do I know what weight to start with?",
   "I'm sore from last workout. Should I still train?",
@@ -92,7 +104,7 @@ export default function Coach() {
     try {
       const res = await api.post<{ reply: string }>(
         "/coach/chat",
-        { messages: history.map(({ role, content: c }) => ({ role, content: c })) },
+        { messages: recentHistory(history) },
         { timeoutMs: 120_000, headers: aiHeaders() },
       );
       setMessages((m) => [...m, { role: "assistant", content: res.reply }]);

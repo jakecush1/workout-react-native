@@ -8,6 +8,8 @@ import { clearActiveWorkout } from "./activeWorkout";
 import { clearAiSettings } from "./aiSettings";
 
 const TOKEN_KEY = "auth-token";
+// Whose data (linked AI keys, reminders, a workout in progress) is on this phone.
+const OWNER_KEY = "data-owner";
 
 interface AuthState {
   loading: boolean;
@@ -26,16 +28,39 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const queryClient = useQueryClient();
 
-  const signOut = useCallback(async () => {
-    await tokenStorage.remove(TOKEN_KEY);
-    setAuthToken(null);
-    setUser(null);
+  /** Everything this account left on the phone. A linked AI key goes first: the next account must never be able to use it. */
+  const clearLocalData = useCallback(async () => {
     queryClient.clear();
-    // A linked AI key belongs to this account: wipe it so the next account on this phone can't use it.
     await clearAiSettings();
     await clearReminders();
     await clearActiveWorkout();
   }, [queryClient]);
+
+  const signOut = useCallback(async () => {
+    await tokenStorage.remove(TOKEN_KEY);
+    setAuthToken(null);
+    setUser(null);
+    await clearLocalData();
+    await tokenStorage.remove(OWNER_KEY).catch(() => {});
+  }, [clearLocalData]);
+
+  /**
+   * Makes sure the data on this phone belongs to the account that is about to use it. Signing out
+   * wipes it, but the app can also start signed out without anyone signing out (the server could
+   * not be reached), and then a different person may sign in. Called before the session starts, so
+   * no screen can send a request with someone else's AI key.
+   */
+  const claimLocalData = useCallback(
+    async (userId: string, freshSignIn: boolean) => {
+      const owner = await tokenStorage.get(OWNER_KEY).catch(() => null);
+      // Data without a known owner is theirs when a saved session resumes (installs from before
+      // owners were recorded), but not after a fresh sign-in: a normal sign-out leaves none behind.
+      const theirs = owner === userId || (owner === null && !freshSignIn);
+      if (!theirs) await clearLocalData().catch(() => {});
+      await tokenStorage.set(OWNER_KEY, userId).catch(() => {});
+    },
+    [clearLocalData],
+  );
 
   useEffect(() => {
     setUnauthorizedHandler(() => void signOut());
@@ -44,7 +69,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const token = await tokenStorage.get(TOKEN_KEY);
         if (token) {
           setAuthToken(token);
-          setUser(await api.get<User>("/me"));
+          const me = await api.get<User>("/me");
+          await claimLocalData(me.id, false);
+          setUser(me);
         }
       } catch {
         // Bad/expired token or server unreachable: start signed out.
@@ -53,13 +80,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setLoading(false);
       }
     })();
-  }, [signOut]);
+  }, [signOut, claimLocalData]);
 
-  const finishAuth = async (res: { token: string; user: User }) => {
-    await tokenStorage.set(TOKEN_KEY, res.token);
-    setAuthToken(res.token);
-    setUser(res.user);
-  };
+  const finishAuth = useCallback(
+    async (res: { token: string; user: User }) => {
+      await claimLocalData(res.user.id, true);
+      await tokenStorage.set(TOKEN_KEY, res.token);
+      setAuthToken(res.token);
+      setUser(res.user);
+    },
+    [claimLocalData],
+  );
 
   const value = useMemo<AuthState>(
     () => ({
@@ -75,7 +106,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       },
       setUser,
     }),
-    [loading, user, signOut],
+    [loading, user, signOut, finishAuth],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

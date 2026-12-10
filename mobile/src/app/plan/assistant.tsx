@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Alert, Switch, Text, View } from "react-native";
+import { Switch, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { Button, Card, Chip, ChipGroup, Field, OptionCard, Row, Screen, SectionTitle, Small } from "../../components/ui";
@@ -13,6 +13,7 @@ import { draftHolder } from "../../lib/pickers";
 import { assistantAnswers } from "../../lib/assistantAnswers";
 import type { MuscleGroup, PlanDraft, Questionnaire } from "../../lib/types";
 import { colors, space } from "../../lib/theme";
+import { Alert } from "../../lib/alert";
 
 const STEPS = ["Goal", "Schedule", "Focus", "Details", "Finish"] as const;
 const LENGTHS = [20, 30, 45, 60, 75, 90];

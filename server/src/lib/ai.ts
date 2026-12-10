@@ -141,27 +141,58 @@ const TRY_NEXT: ReadonlySet<AiErrorCode> = new Set([
   "ai_bad_output",
 ]);
 
+// How long one request may take in total, every provider and every retry included. The app stops
+// waiting for a chat after 120 s and for a plan after 180 s, so the answer (or the rule-based plan
+// that replaces a failed AI plan) has to be on its way before that.
+const TIME_LIMITS = {
+  chat: { env: "AI_CHAT_TIMEOUT_MS", ms: 100_000 },
+  plan: { env: "AI_PLAN_TIMEOUT_MS", ms: 150_000 },
+  verify: { env: "AI_VERIFY_TIMEOUT_MS", ms: 30_000 },
+} as const;
+type Task = keyof typeof TIME_LIMITS;
+
+/** Read per call, like the rest of the configuration, so the tests can shorten it. */
+function timeLimit(task: Task): number {
+  const { env: name, ms } = TIME_LIMITS[task];
+  const set = Number(process.env[name]);
+  return Number.isFinite(set) && set > 0 ? set : ms;
+}
+
+// While another provider is waiting behind it, one attempt may use this share of the time that is
+// left, so a provider that hangs can't use up the whole wait.
+const SHARE_WHEN_NOT_LAST = 0.7;
+// With less than this left, another attempt isn't worth starting.
+const MIN_ATTEMPT_MS = 1_000;
+
 /**
- * Run a call against each provider in order until one answers. When none does, the first
+ * Run a call against each provider in order until one answers, inside the time limit for the task.
+ * Each call is handed the moment by which it must be over. When no provider answers, the first
  * provider's failure is the one reported: it is the one the server is primarily set up for.
  */
 async function firstSuccessful<T>(
   providers: Provider[],
-  what: string,
-  run: (provider: Provider) => Promise<T>,
+  task: Task,
+  run: (provider: Provider, deadline: number) => Promise<T>,
 ): Promise<{ value: T; provider: Provider }> {
+  const end = Date.now() + timeLimit(task);
   let first: AiError | null = null;
-  for (const provider of providers) {
+  for (const [index, provider] of providers.entries()) {
+    const left = end - Date.now();
+    if (first && left < MIN_ATTEMPT_MS) break;
+    const share = index === providers.length - 1 ? 1 : SHARE_WHEN_NOT_LAST;
     try {
-      return { value: await run(provider), provider };
+      return { value: await run(provider, Date.now() + left * share), provider };
     } catch (e) {
-      const error = e instanceof AiError ? e : unexpected(e, tag(provider, what), provider.apiKey);
+      const error = e instanceof AiError ? e : unexpected(e, tag(provider, task), provider.apiKey);
       first ??= error;
       if (!TRY_NEXT.has(error.code)) break;
     }
   }
   throw first ?? new Error("No AI provider is configured.");
 }
+
+/** What is left until a deadline, for the log. */
+const seconds = (ms: number) => `${Math.max(0, Math.round(ms / 100) / 10)} s`;
 
 // ---------------------------------------------------------------------------
 // OpenAI-compatible chat call (Groq, Gemini, OpenRouter, OpenAI, Ollama, ...)
@@ -173,8 +204,8 @@ interface ChatOptions {
   /** Which feature is calling, for the server log. */
   what: string;
   maxTokens: number;
-  /** Per request to the provider. */
-  timeoutMs: number;
+  /** When the whole call has to be over (epoch ms), however many requests it takes. */
+  deadline: number;
   /** Ask for JSON in this shape, trying stricter response formats first and degrading gracefully. */
   jsonSchema?: Record<string, unknown>;
   /** For checking a key: any HTTP 200 will do, even an empty answer. */
@@ -206,6 +237,12 @@ function budgetThatFits(body: string, maxTokens: number): number | null {
 // What servers answer with when they can't do the requested response_format.
 const FORMAT_REFUSED = new Set([400, 404, 415, 422, 501]);
 
+// A 400 that is really about the model: retired, renamed, or not open to this account. Groq
+// answers a retired model with 400 "model_decommissioned" and OpenRouter an unknown id with
+// 400 "... is not a valid model ID". Kept narrow, because most other 400s are about the request.
+const MODEL_GONE =
+  /model_decommissioned|decommissioned|model_not_found|model_not_active|model_terms_required|not a valid model|invalid model|unknown model|no such model|model[^"]{0,80}?does(?:n't| not) exist/i;
+
 /** Sort an HTTP failure into one of our codes. */
 function classify(status: number, body: string): AiErrorCode {
   if (status === 401 || status === 403) return "ai_auth";
@@ -216,20 +253,23 @@ function classify(status: number, body: string): AiErrorCode {
     if (/rate_limit_exceeded|per[ _-]?minute/i.test(body)) return "ai_rate_limit";
     return /quota|billing|credit|insufficient/i.test(body) ? "ai_billing" : "ai_rate_limit";
   }
-  if (status === 404) return "ai_model";
+  if (status === 404 || status === 410) return "ai_model";
   if (status === 413) return "ai_rate_limit"; // Groq: the request is bigger than the per-minute token allowance
   if (status === 408 || status >= 500) return "ai_unavailable";
   // Gemini answers a bad key with 400 "API key not valid" rather than 401.
   if (status === 400 && /api key not valid|api_key_invalid|invalid_api_key/i.test(body)) return "ai_auth";
+  if (status === 400 && MODEL_GONE.test(body)) return "ai_model";
   if (status >= 400) return "ai_bad_request";
   return "ai_unavailable";
 }
 
-// A 404 that is clearly about the model. Any other 404 while asking for JSON is more likely a
-// server that doesn't know the response_format, which the next format may fix.
+// A failure that is clearly about the model, so no other response_format will fix it. Any other
+// 404 while asking for JSON is more likely a server that doesn't know the format we asked for.
 const isMissingModel = (status: number, body: string) =>
-  status === 404 &&
-  /model_not_found|model[\s\S]{0,120}?(not found|does(n't| not) exist|no such|not available)|(not found|no such|unknown)[\s\S]{0,40}?model/i.test(body);
+  status === 410 ||
+  (status === 400 && MODEL_GONE.test(body)) ||
+  (status === 404 &&
+    /model_not_found|model[\s\S]{0,120}?(not found|does(n't| not) exist|no such|not available)|(not found|no such|unknown)[\s\S]{0,40}?model/i.test(body));
 
 const refusesExtraBody = (body: string, extraBody: Record<string, unknown>) =>
   /does not support thinking/i.test(body) || Object.keys(extraBody).some((key) => body.includes(key));
@@ -270,12 +310,15 @@ function readAnswer(body: string): { text: string; finishReason: string | null }
 
 /** One POST to /chat/completions. Resolves with whatever the server said, whatever the status. */
 async function postChat(p: OpenAiProvider, body: Record<string, unknown>, opts: ChatOptions): Promise<{ status: number; text: string }> {
+  const waitMs = opts.deadline - Date.now();
+  // An earlier request of this call used up the time: asking again could not finish.
+  if (waitMs < 100) throw fail(p, opts.what, "ai_timeout", "no time left to ask again");
   const controller = new AbortController();
   let timedOut = false;
   const timer = setTimeout(() => {
     timedOut = true;
     controller.abort();
-  }, opts.timeoutMs);
+  }, waitMs);
   try {
     const res = await fetch(`${p.baseUrl}/chat/completions`, {
       method: "POST",
@@ -286,7 +329,7 @@ async function postChat(p: OpenAiProvider, body: Record<string, unknown>, opts: 
     // Reading the body is part of the wait: a server can send headers and then stall.
     return { status: res.status, text: await res.text() };
   } catch (e) {
-    if (timedOut) throw fail(p, opts.what, "ai_timeout", `no answer within ${opts.timeoutMs / 1000} s`);
+    if (timedOut) throw fail(p, opts.what, "ai_timeout", `no answer within ${seconds(waitMs)}`);
     const cause = e instanceof Error && e.cause instanceof Error ? ` (${e.cause.message})` : "";
     throw fail(p, opts.what, "ai_unavailable", `request failed: ${e instanceof Error ? e.message : String(e)}${cause}`);
   } finally {
@@ -385,11 +428,13 @@ function anthropicClient(p: AnthropicProvider): Anthropic {
     // A person's own key gets a client of its own, so a server-side ANTHROPIC_AUTH_TOKEN can never
     // be mixed into their request. The key travels in X-Api-Key, as in Anthropic's HTTP reference,
     // with the Authorization header the SDK would also derive from it switched off: one credential
-    // on the wire, in the header gateways behind ANTHROPIC_BASE_URL have always read.
+    // on the wire. It goes to Anthropic itself, never to the ANTHROPIC_BASE_URL the built-in coach
+    // may be pointed at: a gateway set up for the server's own key has no business seeing people's.
     return new Anthropic({
       ...CLIENT_DEFAULTS,
       apiKey: p.apiKey,
       authToken: null,
+      baseURL: process.env.LINKED_ANTHROPIC_BASE_URL?.trim() || "https://api.anthropic.com",
       defaultHeaders: { "X-Api-Key": p.apiKey, Authorization: null },
     });
   }
@@ -409,18 +454,34 @@ function anthropicCode(e: InstanceType<typeof Anthropic.APIError>): AiErrorCode 
     // An empty credit balance is a plain invalid_request_error: the message is the only signal.
     return /credit balance|billing/i.test(`${e.apiMessage ?? ""} ${e.message}`) ? "ai_billing" : "ai_bad_request";
   }
+  // Our own deadline (see viaSdk) cut the call short.
+  if (e instanceof Anthropic.APIUserAbortError) return "ai_timeout";
   if (e instanceof Anthropic.APIConnectionTimeoutError || e instanceof Anthropic.RequestTimeoutError) return "ai_timeout";
   if (e instanceof Anthropic.APIConnectionError) return "ai_unavailable";
   if (e.status === 402 || e.type === "billing_error") return "ai_billing";
   return e.status !== undefined && e.status >= 500 ? "ai_unavailable" : "ai_bad_request";
 }
 
-/** Run an SDK call, turning what the API answered into an AiError. Anything else passes through. */
-async function viaSdk<T>(p: AnthropicProvider, what: string, call: (client: Anthropic) => Promise<T>): Promise<T> {
+/** Per-request settings that keep an SDK call inside its deadline. Pass them on to the SDK method. */
+interface SdkLimits {
+  timeout: number;
+  signal: AbortSignal;
+}
+
+/**
+ * Run an SDK call that has to be over by the deadline, turning what the API answered into an
+ * AiError. Anything else passes through.
+ */
+async function viaSdk<T>(p: AnthropicProvider, what: string, deadline: number, call: (client: Anthropic, limits: SdkLimits) => Promise<T>): Promise<T> {
+  const waitMs = deadline - Date.now();
+  if (waitMs < 100) throw fail(p, what, "ai_timeout", "no time left to ask");
   try {
-    return await call(anthropicClient(p));
+    // The SDK repeats a request that timed out or was answered with a 429 or 5xx, each time with a
+    // full timeout of its own. The signal ends the call as a whole, retries and waits included.
+    return await call(anthropicClient(p), { timeout: waitMs, signal: AbortSignal.timeout(waitMs) });
   } catch (e) {
     if (!(e instanceof Anthropic.APIError)) throw e;
+    if (e instanceof Anthropic.APIUserAbortError) throw fail(p, what, "ai_timeout", `no answer within ${seconds(waitMs)}`);
     // e.message already starts with the HTTP status when there was a response.
     const cause = e.cause instanceof Error ? `, cause: ${e.cause.message}` : "";
     throw fail(p, what, anthropicCode(e), `${e.message}${cause}${e.requestID ? ` (request ${e.requestID})` : ""}`);
@@ -477,24 +538,47 @@ function buildSchema(exerciseIds: [string, ...string[]], daysPerWeek: number) {
   });
 }
 
-/** Permissive version for reading replies: ids are plain strings, numbers may arrive loose; we repair after. */
+// Reading replies is permissive: ids are plain strings and values may arrive loose; we repair after.
+// Models write numbers as text, text as numbers, and null (or nothing) where they have nothing to
+// say, so each value is read for what it plainly means and anything else gets a sensible default.
+// Plain coercion won't do: it turns null into the text "null" and into 0 sets.
+const looseNumber = (fallback: number) =>
+  z
+    .unknown()
+    .optional()
+    .transform((value) => {
+      const n = typeof value === "number" ? value : typeof value === "string" && value.trim() ? Number(value) : NaN;
+      return Number.isFinite(n) ? n : fallback;
+    });
+const looseText = (fallback: string) =>
+  z
+    .unknown()
+    .optional()
+    .transform((value) => (typeof value === "string" ? value : typeof value === "number" && Number.isFinite(value) ? String(value) : fallback));
+
+const looseExercise = z.object({
+  exerciseId: z.string(),
+  sets: looseNumber(3),
+  reps: looseText("10"),
+  restSec: looseNumber(90),
+  durationSec: z.coerce.number().nullish().catch(null),
+  distanceKm: z.coerce.number().nullish().catch(null),
+  notes: z.string().catch(""),
+});
 const looseDay = z.object({
   name: z.string().catch("Workout"),
   weekday: z.number().int().nullish().catch(null),
   notes: z.string().catch(""),
+  // Row by row: one odd entry (a "rest" line without an exercise id, say) must not cost the whole day.
   exercises: z
-    .array(
-      z.object({
-        exerciseId: z.string(),
-        sets: z.coerce.number().catch(3),
-        reps: z.coerce.string().catch("10"),
-        restSec: z.coerce.number().catch(90),
-        durationSec: z.coerce.number().nullish().catch(null),
-        distanceKm: z.coerce.number().nullish().catch(null),
-        notes: z.string().catch(""),
+    .array(z.unknown())
+    .catch([])
+    .transform((rows) =>
+      rows.flatMap((row) => {
+        const read = looseExercise.safeParse(row);
+        return read.success ? [read.data] : [];
       }),
-    )
-    .catch([]),
+    ),
 });
 const looseSchema = z.object({
   name: z.string().catch("My AI Plan"),
@@ -576,7 +660,6 @@ function readPlan(text: string, knownIds: Set<string>): LoosePlan {
 function sanitizeDraft(out: LoosePlan, q: Questionnaire): PlanDraft {
   const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, Math.round(n)));
   const days = out.days
-    .slice(0, 7)
     .map((d) => ({
       name: (d.name || "Workout").slice(0, 60),
       weekday: d.weekday != null && d.weekday >= 0 && d.weekday <= 6 ? d.weekday : null,
@@ -591,8 +674,13 @@ function sanitizeDraft(out: LoosePlan, q: Questionnaire): PlanDraft {
         notes: (e.notes ?? "").slice(0, 500),
       })),
     }))
-    .filter((d) => d.exercises.length > 0);
+    .filter((d) => d.exercises.length > 0)
+    // Any days beyond what the person asked for are left out.
+    .slice(0, q.daysPerWeek);
   if (days.length === 0) throw new UnusablePlan("the plan has no usable exercises");
+  // Too few days is not the plan that was asked for: let the next provider, or the rule-based
+  // generator, have a go instead of handing over a shorter week without a word.
+  if (days.length < q.daysPerWeek) throw new UnusablePlan(`the plan has ${days.length} usable days, ${q.daysPerWeek} were asked for`);
 
   // Fill in any missing or duplicate weekdays with a sensible default schedule.
   const weekdays = days.map((d) => d.weekday);
@@ -627,7 +715,7 @@ export async function generatePlanWithAI(
   const libraryBlock = `Exercise library (id | name | type | primary muscle | equipment):\n${libraryText}`;
   const userMessage = `Profile:\n${profile}\n\nWhat they asked for:\n${request}\n\nCreate their weekly plan.`;
 
-  const viaClaude = async (p: AnthropicProvider): Promise<LoosePlan> => {
+  const viaClaude = async (p: AnthropicProvider, deadline: number): Promise<LoosePlan> => {
     const params = {
       model: p.model,
       max_tokens: 16000,
@@ -647,18 +735,18 @@ export async function generatePlanWithAI(
         return null;
       }
     };
-    const response = await viaSdk(p, "plan", async (client) =>
+    const response = await viaSdk(p, "plan", deadline, async (client, limits) =>
       HAS_SERVER_FALLBACK.test(p.model)
-        ? await client.beta.messages.parse({
-            ...params,
-            betas: [FALLBACK_BETA],
-            fallbacks: "default",
-            output_config: { effort: "medium", format: { ...betaZodOutputFormat(schema), parse } },
-          })
-        : await client.messages.parse({
-            ...params,
-            output_config: { effort: "medium", format: { ...zodOutputFormat(schema), parse } },
-          }),
+        ? await client.beta.messages.parse(
+            {
+              ...params,
+              betas: [FALLBACK_BETA],
+              fallbacks: "default",
+              output_config: { effort: "medium", format: { ...betaZodOutputFormat(schema), parse } },
+            },
+            limits,
+          )
+        : await client.messages.parse({ ...params, output_config: { effort: "medium", format: { ...zodOutputFormat(schema), parse } } }, limits),
     );
     if (response.stop_reason === "refusal") throw new UnusablePlan("the model declined to create this plan");
     if (response.stop_reason === "max_tokens") throw new UnusablePlan("the reply was cut off at max_tokens");
@@ -667,7 +755,7 @@ export async function generatePlanWithAI(
   };
 
   // Open models: ask for JSON, then validate + repair hard.
-  const viaOpenModel = async (p: OpenAiProvider): Promise<LoosePlan> => {
+  const viaOpenModel = async (p: OpenAiProvider, deadline: number): Promise<LoosePlan> => {
     const system = [
       SYSTEM_PROMPT,
       `\n${libraryBlock}`,
@@ -678,15 +766,15 @@ Every exerciseId must be copied exactly from the library above. Create exactly $
     const raw = await openaiChat(p, [{ role: "system", content: system }, { role: "user", content: userMessage }], {
       what: "plan",
       maxTokens: 8000,
-      timeoutMs: 120_000,
+      deadline,
       jsonSchema: z.toJSONSchema(schema) as Record<string, unknown>,
     });
     return readPlan(raw, knownIds);
   };
 
-  const { value, provider } = await firstSuccessful(providers ?? (await resolveAppProviders()), "plan", async (p) => {
+  const { value, provider } = await firstSuccessful(providers ?? (await resolveAppProviders()), "plan", async (p, deadline) => {
     try {
-      return sanitizeDraft(p.kind === "anthropic" ? await viaClaude(p) : await viaOpenModel(p), q);
+      return sanitizeDraft(p.kind === "anthropic" ? await viaClaude(p, deadline) : await viaOpenModel(p, deadline), q);
     } catch (e) {
       throw e instanceof UnusablePlan ? fail(p, "plan", "ai_bad_output", e.message) : e;
     }
@@ -711,13 +799,27 @@ const REFUSAL_REPLY = "Sorry, I can't help with that one. Anything else about yo
 
 type CoachMessage = { role: "user" | "assistant"; content: string };
 
-async function claudeChat(p: AnthropicProvider, system: string, messages: CoachMessage[]): Promise<string> {
+/** How many of the most recent messages the model is shown. Bounds the size of the prompt. */
+export const COACH_HISTORY = 20;
+
+/**
+ * The end of the conversation, starting at something the person said. Cutting an alternating
+ * history to an even length would open it with a coach reply, and Claude refuses a conversation
+ * that doesn't start with the user.
+ */
+function recentTurns(messages: CoachMessage[]): CoachMessage[] {
+  let recent = messages.slice(-COACH_HISTORY);
+  while (recent[0]?.role === "assistant") recent = recent.slice(1);
+  return recent;
+}
+
+async function claudeChat(p: AnthropicProvider, system: string, messages: CoachMessage[], deadline: number): Promise<string> {
   // Thinking is always on for current models and counts against max_tokens, so leave it room.
   const params = { model: p.model, max_tokens: 4096, output_config: { effort: "low" as const }, system, messages };
-  const response = await viaSdk(p, "chat", async (client) =>
+  const response = await viaSdk(p, "chat", deadline, async (client, limits) =>
     HAS_SERVER_FALLBACK.test(p.model)
-      ? await client.beta.messages.create({ ...params, betas: [FALLBACK_BETA], fallbacks: "default" })
-      : await client.messages.create(params),
+      ? await client.beta.messages.create({ ...params, betas: [FALLBACK_BETA], fallbacks: "default" }, limits)
+      : await client.messages.create(params, limits),
   );
   if (response.stop_reason === "refusal") return REFUSAL_REPLY;
   let text = "";
@@ -740,10 +842,12 @@ export async function coachChat(
   providers?: Provider[],
 ): Promise<{ reply: string; provider: Provider }> {
   const system = `${COACH_SYSTEM}\n\n${context}`;
-  const { value, provider } = await firstSuccessful(providers ?? (await resolveAppProviders()), "chat", (p) =>
+  const turns = recentTurns(messages);
+  if (turns.length === 0) throw new AiError("ai_bad_request", "There is no question for the coach to answer.");
+  const { value, provider } = await firstSuccessful(providers ?? (await resolveAppProviders()), "chat", (p, deadline) =>
     p.kind === "anthropic"
-      ? claudeChat(p, system, messages)
-      : openaiChat(p, [{ role: "system", content: system }, ...messages], { what: "chat", maxTokens: 2048, timeoutMs: 90_000 }),
+      ? claudeChat(p, system, turns, deadline)
+      : openaiChat(p, [{ role: "system", content: system }, ...turns], { what: "chat", maxTokens: 2048, deadline }),
   );
   return { reply: value, provider };
 }
@@ -756,18 +860,18 @@ const VERIFY_PROMPT = "Reply with the single word: ready";
 
 /** Make one minimal real request to prove the account works for chat. Throws an AiError when it doesn't. */
 export async function verifyProvider(provider: Provider): Promise<void> {
-  await firstSuccessful([provider], "verify", async (p) => {
+  await firstSuccessful([provider], "verify", async (p, deadline) => {
     if (p.kind === "anthropic") {
       // Any HTTP 200 counts: with thinking on, 64 tokens may not leave room for visible text.
-      // No retry and a short timeout, because someone is waiting on a form for this one request.
-      await viaSdk(p, "verify", (client) =>
+      // No retry and a short time limit, because someone is waiting on a form for this one request.
+      await viaSdk(p, "verify", deadline, (client, limits) =>
         client.messages.create(
           { model: p.model, max_tokens: 64, output_config: { effort: "low" }, messages: [{ role: "user", content: VERIFY_PROMPT }] },
-          { timeout: 30_000, maxRetries: 0 },
+          { ...limits, maxRetries: 0 },
         ),
       );
     } else {
-      await openaiChat(p, [{ role: "user", content: VERIFY_PROMPT }], { what: "verify", maxTokens: 256, timeoutMs: 30_000, allowEmpty: true });
+      await openaiChat(p, [{ role: "user", content: VERIFY_PROMPT }], { what: "verify", maxTokens: 256, deadline, allowEmpty: true });
     }
   });
 }

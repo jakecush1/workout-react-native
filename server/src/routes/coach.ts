@@ -3,8 +3,9 @@ import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
 import { uid } from "../lib/auth.js";
 import { HttpError } from "../lib/http.js";
-import { allow } from "../lib/rateLimit.js";
+import { allow, builtInAllowance } from "../lib/rateLimit.js";
 import {
+  COACH_HISTORY,
   LINKABLE,
   coachChat,
   labelOf,
@@ -55,27 +56,48 @@ coachRouter.post("/verify", async (req, res) => {
 });
 
 const chatInput = z.object({
-  messages: z
-    .array(
-      z.object({
-        role: z.enum(["user", "assistant"]),
-        content: z.string().trim().min(1).max(4000),
-      }),
-    )
-    .min(1)
-    .max(40),
+  messages: z.array(z.object({ role: z.enum(["user", "assistant"]), content: z.string() })).min(1),
 });
+
+const MAX_MESSAGE_CHARS = 4000;
+
+/**
+ * The part of the conversation the model is shown. The app sends the conversation along with every
+ * question, so whatever is old or oversized is cut to fit: refusing it would break the chat until
+ * the person leaves the screen. Only the new question is held to the limits.
+ */
+function readConversation(body: unknown) {
+  const { messages } = chatInput.parse(body);
+  const question = messages[messages.length - 1];
+  const asked = question.content.trim();
+  if (question.role !== "user" || !asked) throw new HttpError(400, "Type a question for the coach first.");
+  if (asked.length > MAX_MESSAGE_CHARS) throw new HttpError(400, `That message is too long. Keep it under ${MAX_MESSAGE_CHARS} characters.`);
+  return messages
+    .slice(-COACH_HISTORY)
+    .map((m) => ({ role: m.role, content: m.content.trim().slice(0, MAX_MESSAGE_CHARS) }))
+    .filter((m) => m.content);
+}
+
+const DAILY_LIMIT_REACHED = {
+  person: "You've reached today's limit for the free AI coach. Try again tomorrow, or link your own AI account in Profile > AI coach.",
+  everyone: "The free AI coach has reached its limit for today. Try again tomorrow, or link your own AI account in Profile > AI coach.",
+};
 
 coachRouter.post("/chat", async (req, res) => {
   const userId = uid(req);
-  if (!allow(`chat:${userId}`, 30, TEN_MINUTES)) {
-    throw new HttpError(429, "You're sending messages very fast. Give it a minute.", "too_many_requests");
-  }
+  // Checked before anything is counted, so a request that could never work doesn't use up the limits.
+  const messages = readConversation(req.body);
   const providers = await providersForRequest(req);
   if (providers.length === 0) {
     throw new HttpError(503, "The AI coach isn't set up yet. You can link your own AI account in Profile > AI coach.", "ai_not_configured");
   }
-  const { messages } = chatInput.parse(req.body);
+  if (!allow(`chat:${userId}`, 30, TEN_MINUTES)) {
+    throw new HttpError(429, "You're sending messages very fast. Give it a minute.", "too_many_requests");
+  }
+  if (providers[0].source === "app") {
+    const spent = builtInAllowance(userId);
+    if (spent) throw new HttpError(429, DAILY_LIMIT_REACHED[spent], "too_many_requests");
+  }
 
   const [user, activePlan, recent] = await Promise.all([
     prisma.user.findUniqueOrThrow({ where: { id: userId } }),
@@ -111,8 +133,7 @@ coachRouter.post("/chat", async (req, res) => {
     .filter(Boolean)
     .join("\n");
 
-  // Keep only the most recent turns to bound prompt size.
-  const { reply, provider } = await coachChat(context, messages.slice(-20), providers).catch((e: unknown) => {
+  const { reply, provider } = await coachChat(context, messages, providers).catch((e: unknown) => {
     throw aiFailure(e);
   });
   // With several built-in providers, this is the one that actually answered.

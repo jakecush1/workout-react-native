@@ -85,7 +85,7 @@ function strengthSplit(days: number): { label: string; days: DayBlueprint[] } {
   }
 }
 
-const HOLD_EXERCISES = new Set(["plank", "side-plank", "wall-sit"]);
+const HOLD_EXERCISES = new Set(["plank", "side-plank", "wall-sit", "hollow-hold", "long-lever-plank"]);
 // Bodyweight moves most people can't do for high reps. Prescribe "as many as possible" instead.
 const HARD_BODYWEIGHT = new Set(["pull-up", "chin-up", "dips", "nordic-curl", "hanging-leg-raise"]);
 const TOO_HARD_FOR_BEGINNERS = new Set(["nordic-curl"]);

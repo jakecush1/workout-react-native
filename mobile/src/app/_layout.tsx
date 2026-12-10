@@ -6,6 +6,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { AuthProvider, useAuth } from "../lib/auth";
 import { loadActiveWorkout } from "../lib/activeWorkout";
 import { loadAiSettings } from "../lib/aiSettings";
+import { AlertHost } from "../components/AlertHost";
 import { Loading } from "../components/ui";
 import { colors } from "../lib/theme";
 
@@ -24,6 +25,7 @@ export default function RootLayout() {
         <AuthProvider>
           <StatusBar style="dark" />
           <RootNavigator />
+          <AlertHost />
         </AuthProvider>
       </QueryClientProvider>
     </SafeAreaProvider>

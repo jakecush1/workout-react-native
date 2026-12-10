@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Alert, Text, View } from "react-native";
+import { Platform, Text, View } from "react-native";
 import * as Linking from "expo-linking";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Ionicons } from "@expo/vector-icons";
@@ -8,6 +8,11 @@ import { api, errorMessage } from "../lib/api";
 import { PROVIDER_COPY, aiHeadersFor, isAiProviderId, linkProvider, looksLikeApiKey, selectProvider, unlinkProvider, useAiSettings, type AiProviderId } from "../lib/aiSettings";
 import type { CoachStatus } from "../lib/types";
 import { colors, space } from "../lib/theme";
+import { Alert } from "../lib/alert";
+
+// Where a linked key is kept: the Keychain on a phone, the browser's own storage in the web version.
+const DEVICE = Platform.OS === "web" ? "this browser" : "this phone";
+const HERE = Platform.OS === "web" ? "in this browser" : "on this phone";
 
 export default function AiSettings() {
   const ai = useAiSettings();
@@ -24,6 +29,9 @@ export default function AiSettings() {
   const app = status.data.app ?? status.data;
   // Server order, limited to the providers this version of the app knows about.
   const providers = status.data.linkable?.map((p) => p.id).filter(isAiProviderId);
+  // Linked here, but not offered by this server (an older server, or one that dropped the provider).
+  // They still get a row, so the key can always be removed.
+  const stranded = ai.linked.filter((id) => !providers?.includes(id));
 
   const refresh = () => void qc.invalidateQueries({ queryKey: ["coachStatus"] });
 
@@ -38,7 +46,7 @@ export default function AiSettings() {
   };
 
   const unlink = (id: AiProviderId) =>
-    Alert.alert(`Unlink ${PROVIDER_COPY[id].title}?`, "Your API key will be removed from this phone.", [
+    Alert.alert(`Unlink ${PROVIDER_COPY[id].title}?`, `Your API key will be removed from ${DEVICE}.`, [
       { text: "Cancel", style: "cancel" },
       { text: "Unlink", style: "destructive", onPress: () => void change(() => unlinkProvider(id)) },
     ]);
@@ -98,7 +106,7 @@ export default function AiSettings() {
               </View>
             );
           })}
-          <Small style={{ textAlign: "center" }}>Your key is stored only on this phone and is sent to our server just to reach the provider. The server never saves it.</Small>
+          <Small style={{ textAlign: "center" }}>Your key is stored only {HERE} and is sent to our server just to reach the provider. The server never saves it.</Small>
         </>
       ) : (
         <Card style={{ backgroundColor: colors.infoSoft }}>
@@ -108,6 +116,23 @@ export default function AiSettings() {
           </Row>
         </Card>
       )}
+
+      {stranded.map((id) => (
+        <View key={id} style={{ gap: space(2) }}>
+          <OptionCard
+            title={PROVIDER_COPY[id].title}
+            blurb={`This server can't use it right now. Your key is still saved ${HERE}.`}
+            selected={ai.provider === id}
+            onPress={() => {}}
+            right={
+              <View>
+                <Badge tone="warning" label="Unavailable" />
+              </View>
+            }
+          />
+          <Button title="Unlink" icon="unlink-outline" variant="ghost" size="sm" style={{ alignSelf: "flex-end" }} onPress={() => unlink(id)} />
+        </View>
+      ))}
     </Screen>
   );
 }

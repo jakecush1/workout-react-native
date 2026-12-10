@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Alert, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import { Ionicons } from "@expo/vector-icons";
@@ -10,6 +10,7 @@ import { dayKey, dayLabel, formatClockTime, tzOffset } from "../../lib/dates";
 import { useSchedule, useScheduleMutations } from "../../lib/schedule";
 import type { Plan } from "../../lib/types";
 import { colors } from "../../lib/theme";
+import { Alert } from "../../lib/alert";
 
 const TIMES = ["06:00", "07:00", "08:00", "12:00", "17:00", "18:00", "19:00", "20:00"];
 type Pick = { planDayId: string | null; name: string };

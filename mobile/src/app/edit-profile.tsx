@@ -1,11 +1,11 @@
 import { useState } from "react";
-import { Alert } from "react-native";
 import { useRouter } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button, Screen } from "../components/ui";
 import { ProfileForm, profileDraftFrom, type ProfileDraft } from "../components/ProfileForm";
 import { useAuth, useUser } from "../lib/auth";
 import { errorMessage } from "../lib/api";
+import { Alert } from "../lib/alert";
 
 export default function EditProfile() {
   const user = useUser();

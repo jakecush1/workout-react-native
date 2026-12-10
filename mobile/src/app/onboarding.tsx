@@ -1,10 +1,11 @@
 import { useState } from "react";
-import { Alert, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { Button, Screen } from "../components/ui";
 import { ProfileForm, profileDraftFrom, type ProfileDraft } from "../components/ProfileForm";
 import { useUser, useAuth } from "../lib/auth";
 import { errorMessage } from "../lib/api";
 import { colors, space } from "../lib/theme";
+import { Alert } from "../lib/alert";
 
 const STEPS = [
   { key: "about", title: "Tell us about you", subtitle: "We use this to tailor your plans and track your progress." },

@@ -1,4 +1,4 @@
-import { Alert, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Ionicons } from "@expo/vector-icons";
@@ -11,6 +11,7 @@ import { draftHolder } from "../../lib/pickers";
 import { useStartWorkout } from "../../lib/useStartWorkout";
 import type { Plan } from "../../lib/types";
 import { colors } from "../../lib/theme";
+import { Alert } from "../../lib/alert";
 
 export default function PlanDetail() {
   const { id, created } = useLocalSearchParams<{ id: string; created?: string }>();

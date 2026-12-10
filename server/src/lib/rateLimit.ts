@@ -45,3 +45,25 @@ export function allow(key: string, limit: number, windowMs: number): boolean {
   else buckets.delete(key);
   return allowed;
 }
+
+const DAY = 24 * 60 * 60_000;
+
+/** A whole number from the environment, or the default when it is unset or unusable. */
+function limitFrom(name: string, fallback: number): number {
+  const set = Number(process.env[name]);
+  return Number.isInteger(set) && set > 0 ? set : fallback;
+}
+
+/**
+ * The built-in coach runs on quota that everyone shares (and that the server's owner may be paying
+ * for). The per-action limits above are per account, and accounts are free to create, so the
+ * built-in coach also has a daily allowance: one per person and one for everybody together. A
+ * linked account spends its owner's quota and is not counted here.
+ *
+ * Records the call when it fits and returns null; otherwise says whose allowance has run out.
+ */
+export function builtInAllowance(userId: string): "person" | "everyone" | null {
+  if (!allow(`app-day-user:${userId}`, limitFrom("AI_DAILY_LIMIT_PER_PERSON", 100), DAY)) return "person";
+  if (!allow("app-day-all", limitFrom("AI_DAILY_LIMIT", 1000), DAY)) return "everyone";
+  return null;
+}
