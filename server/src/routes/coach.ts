@@ -3,12 +3,55 @@ import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
 import { uid } from "../lib/auth.js";
 import { HttpError } from "../lib/http.js";
-import { AiPlanError, coachChat, providerLabel, resolveProvider } from "../lib/ai.js";
+import { allow } from "../lib/rateLimit.js";
+import {
+  LINKABLE,
+  coachChat,
+  labelOf,
+  parseUserCredential,
+  providersForRequest,
+  resolveAppProviders,
+  toAiError,
+  verifyProvider,
+} from "../lib/ai.js";
 
 export const coachRouter = Router();
 
-coachRouter.get("/status", async (_req, res) => {
-  res.json({ available: !!(await resolveProvider()), provider: await providerLabel() });
+const TEN_MINUTES = 10 * 60_000;
+
+/** A failed AI call as the response the app expects: clean message, stable code, never 401/403. */
+function aiFailure(e: unknown): HttpError {
+  const error = toAiError(e);
+  return new HttpError(error.status, error.message, error.code);
+}
+
+/** Who would answer this request. Only reads configuration; the provider itself is not called. */
+coachRouter.get("/status", async (req, res) => {
+  const user = parseUserCredential(req);
+  const app = (await resolveAppProviders())[0] ?? null;
+  const active = user?.provider ?? app;
+  res.json({
+    available: !!active,
+    provider: active ? labelOf(active) : null,
+    source: active?.source ?? null,
+    // The built-in default, whatever the headers say, so the app can offer it as the free option.
+    app: { available: !!app, provider: app ? labelOf(app) : null },
+    linkable: LINKABLE,
+  });
+});
+
+/** Check that the account in the request headers really works, before the app saves the key. */
+coachRouter.post("/verify", async (req, res) => {
+  // Each check is a real call to the provider with a key we can't vouch for, so keep guessing slow.
+  if (!allow(`verify:${uid(req)}`, 10, TEN_MINUTES)) {
+    throw new HttpError(429, "Too many attempts. Try again in a few minutes.", "too_many_requests");
+  }
+  const user = parseUserCredential(req);
+  if (!user) throw new HttpError(400, "No AI account to check.", "ai_bad_key");
+  await verifyProvider(user.provider).catch((e: unknown) => {
+    throw aiFailure(e);
+  });
+  res.json({ ok: true, provider: labelOf(user.provider) });
 });
 
 const chatInput = z.object({
@@ -24,11 +67,15 @@ const chatInput = z.object({
 });
 
 coachRouter.post("/chat", async (req, res) => {
-  if (!(await resolveProvider())) {
-    throw new HttpError(503, "The AI coach isn't set up on this server yet.");
+  const userId = uid(req);
+  if (!allow(`chat:${userId}`, 30, TEN_MINUTES)) {
+    throw new HttpError(429, "You're sending messages very fast. Give it a minute.", "too_many_requests");
+  }
+  const providers = await providersForRequest(req);
+  if (providers.length === 0) {
+    throw new HttpError(503, "The AI coach isn't set up yet. You can link your own AI account in Profile > AI coach.", "ai_not_configured");
   }
   const { messages } = chatInput.parse(req.body);
-  const userId = uid(req);
 
   const [user, activePlan, recent] = await Promise.all([
     prisma.user.findUniqueOrThrow({ where: { id: userId } }),
@@ -64,13 +111,10 @@ coachRouter.post("/chat", async (req, res) => {
     .filter(Boolean)
     .join("\n");
 
-  try {
-    // Keep only the most recent turns to bound prompt size.
-    const reply = await coachChat(context, messages.slice(-20));
-    res.json({ reply });
-  } catch (e) {
-    if (e instanceof AiPlanError) throw new HttpError(502, e.message);
-    console.error("coach chat failed:", e);
-    throw new HttpError(502, "The AI coach couldn't answer right now. Try again in a moment.");
-  }
+  // Keep only the most recent turns to bound prompt size.
+  const { reply, provider } = await coachChat(context, messages.slice(-20), providers).catch((e: unknown) => {
+    throw aiFailure(e);
+  });
+  // With several built-in providers, this is the one that actually answered.
+  res.json({ reply, provider: labelOf(provider), source: provider.source });
 });

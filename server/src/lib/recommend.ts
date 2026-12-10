@@ -54,6 +54,8 @@ export function recommendTemplates(f: TemplateFilter): ScoredTemplate[] {
         score += hits.length * 10 + (hits.length / t.focus.length) * 20;
         if (hits.length) reasons.push(`Targets ${hits.join(", ").replace(/_/g, " ")}`);
       }
+      // A single-area plan (core only, say) shouldn't outrank a balanced program unless the user asked for that area.
+      if (t.specialty && !f.focus?.some((m) => t.focus.includes(m))) score -= 25;
       return { template: t, score, reasons };
     })
     .sort((a, b) => b.score - a.score);

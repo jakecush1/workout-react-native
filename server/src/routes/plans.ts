@@ -9,7 +9,8 @@ import { TEMPLATE_BY_ID } from "../data/templates.js";
 import { EXERCISE_BY_ID } from "../data/exercises.js";
 import { assignWeekdays } from "../lib/schedule.js";
 import { generatePlan } from "../lib/generator.js";
-import { AiPlanError, generatePlanWithAI, resolveProvider } from "../lib/ai.js";
+import { allow } from "../lib/rateLimit.js";
+import { generatePlanWithAI, parseUserCredential, resolveAppProviders, toAiError } from "../lib/ai.js";
 
 export const plansRouter = Router();
 
@@ -99,32 +100,45 @@ plansRouter.post("/from-template", async (req, res) => {
   res.status(201).json(plan);
 });
 
-/** Build a plan from questionnaire answers. Returns an unsaved draft for the user to review. */
+/**
+ * Build a plan from questionnaire answers. Returns an unsaved draft for the user to review.
+ * AI trouble never fails the request: the person gets a rule-based plan and a notice saying why.
+ */
 plansRouter.post("/generate", async (req, res) => {
   const q = questionnaireSchema.parse(req.body);
-  const user = await prisma.user.findUniqueOrThrow({ where: { id: uid(req) } });
+  const userId = uid(req);
+  // Checked even when AI is off, so a malformed credential is always reported the same way.
+  const linked = parseUserCredential(req);
+  const user = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
 
   let draft: PlanDraft | null = null;
   let notice: string | null = null;
-  const provider = await resolveProvider();
-  if (q.useAI && provider) {
-    try {
-      draft = await generatePlanWithAI(q, {
-        name: user.name,
-        age: user.birthYear ? new Date().getFullYear() - user.birthYear : null,
-        sex: user.sex,
-        heightCm: user.heightCm,
-        weightKg: user.weightKg,
-      });
-    } catch (err) {
-      console.error("AI plan generation failed:", err);
+  if (q.useAI) {
+    // A person's own account is used alone, exactly as providersForRequest does for the coach.
+    const providers = linked ? [linked.provider] : await resolveAppProviders();
+    if (providers.length === 0) {
       notice =
-        err instanceof AiPlanError
-          ? `${err.message} We built a plan with our standard generator instead.`
-          : "The AI coach is unavailable right now, so we built a plan with our standard generator.";
+        "AI isn't available right now, so we built a plan with our standard generator. You can link your own AI account in Profile > AI coach.";
+    } else if (!allow(`plan:${userId}`, 10, 60 * 60_000)) {
+      notice = "You've generated a lot of AI plans in the last hour, so we built this one with our standard generator.";
+    } else {
+      try {
+        ({ draft } = await generatePlanWithAI(
+          q,
+          {
+            name: user.name,
+            age: user.birthYear ? new Date().getFullYear() - user.birthYear : null,
+            sex: user.sex,
+            heightCm: user.heightCm,
+            weightKg: user.weightKg,
+          },
+          providers,
+        ));
+      } catch (err) {
+        // The message is written for the person. What the provider really said is in the server log.
+        notice = `${toAiError(err).message} We built a plan with our standard generator instead.`;
+      }
     }
-  } else if (q.useAI) {
-    notice = "AI isn't set up on this server, so we built a plan with our standard generator. It's free to enable - see the README.";
   }
   draft ??= generatePlan(q);
 

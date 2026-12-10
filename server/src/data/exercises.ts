@@ -142,6 +142,11 @@ const rows: Row[] = [
   ["bicycle-crunch", "Bicycle Crunch", "STRENGTH", "core", [], "bodyweight", "Alternate elbow to opposite knee in a pedaling motion."],
   ["ab-wheel-rollout", "Ab Wheel Rollout", "STRENGTH", "core", ["back"], "none", "Kneel, roll the wheel forward as far as you can control, pull back."],
   ["mountain-climber", "Mountain Climbers", "CARDIO", "core", ["shoulders", "full_body"], "bodyweight", "From a push-up position, drive knees to chest alternately at pace."],
+  ["hollow-hold", "Hollow Body Hold", "STRENGTH", "core", [], "bodyweight", "On your back, press your low back into the floor, lift shoulders and straight legs a few inches and hold. Bend your knees to make it easier."],
+  ["reverse-crunch", "Reverse Crunch", "STRENGTH", "core", [], "bodyweight", "On your back with knees bent, curl your hips off the floor toward your ribs, then lower slowly without swinging."],
+  ["long-lever-plank", "Long-Lever Plank", "STRENGTH", "core", ["shoulders"], "bodyweight", "Plank with elbows a few inches ahead of your shoulders. Squeeze glutes, tuck your pelvis and pull elbows toward toes."],
+  ["bird-dog", "Bird Dog", "STRENGTH", "core", ["back", "glutes"], "bodyweight", "On hands and knees, reach one arm and the opposite leg long without letting your hips or low back move. Pause, then switch."],
+  ["v-up", "V-Up", "STRENGTH", "core", [], "bodyweight", "Lie flat, then lift straight legs and torso together and reach for your toes. Lower under control."],
 
   // Full body / conditioning
   ["burpee", "Burpee", "CARDIO", "full_body", ["chest", "quads"], "bodyweight", "Squat, kick back to plank, push-up, jump feet in, jump up."],

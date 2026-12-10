@@ -12,6 +12,7 @@
     "db:deploy": "prisma migrate deploy",
     "db:seed": "tsx prisma/seed.ts",
     "test:smoke": "tsx scripts/smoke.ts",
+    "test:ai": "tsx scripts/ai-test.ts",
     "db:start": "docker start workout-db 2>/dev/null || docker run -d --name workout-db -e POSTGRES_USER=workout -e POSTGRES_PASSWORD=workout -e POSTGRES_DB=workout -p 5433:5432 -v workout-pgdata:/var/lib/postgresql/data postgres:17",
     "setup": "prisma migrate deploy && tsx prisma/seed.ts",
     "postinstall": "prisma generate"

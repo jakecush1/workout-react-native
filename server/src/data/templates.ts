@@ -28,6 +28,8 @@ export interface WorkoutTemplate {
   /** Minimum equipment needed. A FULL_GYM user can do any template; a BODYWEIGHT user only BODYWEIGHT ones. */
   equipment: AccessKey;
   focus: MuscleGroup[];
+  /** Trains one area only (an add-on, not a whole-body program). Ranked lower unless the user asked for that area. */
+  specialty?: boolean;
   days: TemplateDay[];
 }
 
@@ -47,12 +49,13 @@ const timed = (exerciseId: string, minutes: number, notes?: string, sets = 1): T
   durationSec: minutes * 60,
   notes,
 });
-const hold = (exerciseId: string, sets: number, seconds: number, restSec = 45): TemplateExercise => ({
+const hold = (exerciseId: string, sets: number, seconds: number, restSec = 45, notes?: string): TemplateExercise => ({
   exerciseId,
   sets,
   reps: "1",
   restSec,
   durationSec: seconds,
+  notes,
 });
 
 export const TEMPLATES: WorkoutTemplate[] = [
@@ -203,6 +206,52 @@ export const TEMPLATES: WorkoutTemplate[] = [
       { name: "Day A", exercises: [s("bodyweight-squat", 4, "20", 60), s("push-up", 4, "AMRAP", 90), s("inverted-row", 4, "10", 90), s("glute-bridge", 3, "15", 60), hold("plank", 3, 45)] },
       { name: "Day B", exercises: [s("reverse-lunge", 3, "12/leg", 60), s("pike-push-up", 3, "8", 90), s("pull-up", 3, "AMRAP", 120, "Use a band or do negatives if needed"), s("single-leg-rdl", 3, "10/leg", 60), s("dead-bug", 3, "10/side", 45)] },
       { name: "Day C", exercises: [s("jump-squat", 3, "10", 60), s("diamond-push-up", 3, "AMRAP", 90), s("chin-up", 3, "AMRAP", 120), s("bodyweight-calf-raise", 3, "20", 45), hold("side-plank", 3, 30)] },
+    ],
+  },
+  {
+    // Exercise choice follows EMG research: roll-outs, hanging leg raises and reverse crunches work the abs hardest
+    // (Escamilla 2006, 2010; Youdas 2008), a long-lever plank beats a standard plank (Schoenfeld 2014), and side
+    // planks and bird dogs train the obliques and back with little spine load (McGill 2009).
+    id: "intense-core-3",
+    name: "Intense Core",
+    description: "Three hard 25-minute sessions for abs, obliques and lower back, using the moves that score highest in muscle-activation studies. Best with a pull-up bar and an ab wheel (floor swaps are in the notes). Skip it if your lower back hurts.",
+    goal: "GENERAL_FITNESS",
+    level: "INTERMEDIATE",
+    equipment: "BODYWEIGHT",
+    focus: ["core"],
+    specialty: true,
+    days: [
+      {
+        name: "Abs: Roll-Outs & Leg Raises",
+        exercises: [
+          s("ab-wheel-rollout", 4, "8-10", 75, "From your knees. Squeeze your glutes and stop before your lower back sags. No wheel? Do slow plank walk-outs."),
+          s("hanging-leg-raise", 3, "8-12", 75, "Curl your pelvis up at the top and lower slowly, no swinging. Bend your knees to make it easier. No bar? Do them lying on the floor."),
+          s("reverse-crunch", 3, "12-15", 45, "Lift your hips with your abs, not momentum. Take 3 seconds to lower."),
+          hold("hollow-hold", 3, 30, 45, "Low back stays pressed into the floor. Bend your knees if it lifts."),
+          hold("long-lever-plank", 3, 30, 45, "Elbows ahead of shoulders, glutes tight, pelvis tucked."),
+        ],
+      },
+      {
+        name: "Obliques & Rotation",
+        exercises: [
+          s("hanging-leg-raise", 3, "8/side", 75, "Twisting version: bring bent knees up toward one armpit, then the other. No bar? Do it lying on the floor."),
+          hold("side-plank", 3, 40, 30, "Hold each side for the full time. Hips high, body in one straight line."),
+          s("russian-twist", 3, "12/side", 45, "Turn your whole ribcage, not just your arms. Hold a weight to make it harder."),
+          s("bicycle-crunch", 3, "15/side", 45, "Slow and deliberate: straighten the leg fully and bring the shoulder across."),
+          s("bird-dog", 3, "8/side", 45, "Hold each reach for 5 seconds with your hips square to the floor."),
+        ],
+      },
+      {
+        name: "Full Core Burner",
+        exercises: [
+          s("ab-wheel-rollout", 3, "10-12", 60, "Slower than day one: 3 seconds out, pause, then pull back."),
+          s("v-up", 3, "10-12", 45, "Too hard? Tuck your knees in instead of keeping your legs straight."),
+          hold("side-plank", 3, 30, 30, "Hip dips: lower your hip to tap the floor and lift again, 30 seconds each side."),
+          s("superman", 3, "12", 30, "Pause for 2 seconds at the top of every rep."),
+          s("mountain-climber", 4, "30s", 20, "Fast feet, hips level with your shoulders."),
+          hold("plank", 2, 60, 45, "Finish strong. End the set when your hips start to sag."),
+        ],
+      },
     ],
   },
   {

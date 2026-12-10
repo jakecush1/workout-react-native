@@ -13,10 +13,10 @@ ai-workout-app/
 
 - **Profile and onboarding:** name, height, weight, age, goal, experience, equipment, days per week, lb/kg units.
 - **Three ways to make a plan:**
-  - **Build it for me:** a short questionnaire (goal, days, which weekdays, session length, focus muscles, equipment, notes such as injuries). With any AI provider configured (several free options - see below) the plan is designed by an LLM, restricted to exercises in the app's library and to the equipment you have. Without one, a built-in rule-based generator makes the plan.
-  - **Pre-made plans:** 13 templates (beginner full body, upper/lower, push/pull/legs, glutes focus, arms focus, fat-burn circuits, no-equipment HIIT, Couch to 5K, 10K builder, hybrid run + lift, and more), ranked by how well they match your goal, days, experience, equipment and focus muscles.
-  - **Build my own:** pick days and exercises from a library of 96 (or add custom ones), and set sets, reps, time and rest.
-- **AI coach chat:** ask anything about training, form, soreness or your plan - the coach knows your profile, active plan and recent workouts. Works with the free providers below.
+  - **Build it for me:** a short questionnaire (goal, days, which weekdays, session length, focus muscles, equipment, notes such as injuries). With AI available (the server's free built-in coach or your own linked AI account - see below) the plan is designed by an LLM, restricted to exercises in the app's library and to the equipment you have. Without one, a built-in rule-based generator makes the plan.
+  - **Pre-made plans:** 14 templates (beginner full body, upper/lower, push/pull/legs, glutes focus, arms focus, fat-burn circuits, no-equipment HIIT, intense core, Couch to 5K, 10K builder, hybrid run + lift, and more), ranked by how well they match your goal, days, experience, equipment and focus muscles.
+  - **Build my own:** pick days and exercises from a library of 101 (or add custom ones), and set sets, reps, time and rest.
+- **AI coach chat:** ask anything about training, form, soreness or your plan - the coach knows your profile, active plan and recent workouts. Runs on the server's free built-in coach, or on your own Claude, OpenAI, Gemini, Groq or OpenRouter account linked under **Profile > AI coach**.
 - **Muscle diagrams:** every exercise shows a front/back body image with the muscles it works highlighted - in the exercise picker, the workout logger, workout history and progress screens.
 - **Workout logger:** weight × reps, timed holds or time + distance for cardio. Last session's numbers are filled in, a rest timer starts with haptics, you can add exercises mid-workout, and an in-progress workout survives the app being closed.
 - **Plans you can change:** edit any plan's days, weekdays, exercises, sets and reps at any time (the **Edit plan** button on a plan); workout history stays linked.
@@ -41,19 +41,25 @@ npm run setup           # creates the tables and loads the exercise library
 npm run dev             # http://localhost:4000
 ```
 
-#### Turning on the AI (free options)
+#### Turning on the AI
 
-AI powers the "Build it for me" plan designer and the coach chat. Pick **one** of these - the server uses the first it finds and the log prints which (`AI features: enabled via ...`):
+AI powers the "Build it for me" plan designer and the coach chat. There are two ways to give people AI, and they work together.
+
+**1. The built-in coach (free for everyone who uses your server).** Set one or more of these in `server/.env`, or in your host's environment settings. Every provider you configure is used, in the order below, and a request falls through to the next one when a provider is rate limited, out of quota or down. The server log prints the chain at startup (`AI features: built-in coach via ...`).
 
 | Option | Cost | Setup |
 |---|---|---|
-| **Ollama** (recommended local) | Free, runs on your Mac, no account | Install from [ollama.com](https://ollama.com), run `ollama pull llama3.1:8b`, restart the server - it's detected automatically |
-| **Groq** (recommended hosted) | Free tier, no card | Make a key at [console.groq.com](https://console.groq.com), set `GROQ_API_KEY` in `server/.env` |
-| **Google Gemini** | Free tier | Key from [aistudio.google.com](https://aistudio.google.com), set `GEMINI_API_KEY` |
-| **OpenRouter** | Free models | Key from [openrouter.ai](https://openrouter.ai), set `OPENROUTER_API_KEY` |
 | **Anthropic Claude** | Paid, best quality | Set `ANTHROPIC_API_KEY` |
+| **Groq** | Free tier, no card, small limits (about 1,000 requests a day) | Key from [console.groq.com/keys](https://console.groq.com/keys), set `GROQ_API_KEY` |
+| **Google Gemini** | Free tier | Key from [aistudio.google.com/apikey](https://aistudio.google.com/apikey), set `GEMINI_API_KEY` |
+| **OpenRouter** | Free models, 50 requests a day | Key from [openrouter.ai/keys](https://openrouter.ai/keys), set `OPENROUTER_API_KEY` |
+| **Ollama** (local development) | Free, runs on your Mac, no account | Install from [ollama.com](https://ollama.com), run `ollama pull llama3.1:8b`, restart the server: it's detected automatically |
 
-Any other OpenAI-compatible server works too (`OPENAI_BASE_URL` + `OPENAI_MODEL`). See `server/.env.example` for all variables. If an AI call fails or returns something invalid, plan generation falls back to the built-in generator and tells the user; the AI can never invent exercises because its output is validated against the exercise library.
+For a free setup, set both a Groq and a Gemini key: Groq answers first because it is fast, and Gemini takes over whenever Groq's small limits are reached. Any other OpenAI-compatible server works too (`OPENAI_BASE_URL` + `OPENAI_MODEL`; it is tried right after Claude). See `server/.env.example` for every variable, including the default model for each provider. On Gemini's free tier Google may use prompts to improve its products, and the coach sends the person's name, age, weight and plan; use a paid key if that matters to you.
+
+**2. A person's own AI account.** In the app under **Profile > AI coach**, anyone can link their own API key for Claude, OpenAI, Gemini, Groq or OpenRouter. The app checks the key, stores it only on the phone (iOS Keychain) and sends it with each AI request; the server uses it for that one call and never stores or logs it. This works even when no built-in provider is configured. Signing in with a ChatGPT or Claude *subscription* is not possible: neither company lets third-party apps do that, so an API key is the supported route.
+
+If an AI call fails or returns something invalid, plan generation falls back to the built-in generator and tells the person why in plain words. The AI can never invent exercises because its output is validated against the exercise library. The AI endpoints are rate limited per user (30 chats per 10 minutes, 10 AI plans per hour).
 
 ### 2. Start the app
 
@@ -71,6 +77,7 @@ On a Mac with Xcode installed you can press `i` to open the iOS Simulator instea
 
 ```bash
 cd server && npm run test:smoke     # end-to-end API test against the running server (46 checks)
+cd server && npm run test:ai        # AI provider tests against mock providers (needs only the local database)
 cd server && npm run typecheck
 cd mobile && npm run typecheck
 ```
@@ -80,7 +87,8 @@ cd mobile && npm run typecheck
 - **Auth:** email and password (bcrypt), returning a 90-day JWT that the app stores in the iOS Keychain (`expo-secure-store`).
 - **Data model** (`server/prisma/schema.prisma`): `User` (holds the profile), `Exercise` (library plus user-created), `Plan`, `PlanDay` (with an optional weekday), `PlanExercise`, `WorkoutSession`, `SetLog`, `BodyMetric`, `ScheduledWorkout` (a plan day or named workout booked on a calendar date, linked to the session that completed it). All weights and distances are stored in kg and km; the app converts to the user's units.
 - **Time zones:** the app sends its time zone offset, so "today", weeks (Monday to Sunday) and streaks follow the user's local calendar.
-- **AI plans** (`server/src/lib/ai.ts`): one Claude call with structured JSON output. The schema's `exerciseId` is an enum of library exercises the user has equipment for, so the AI can't invent exercises. Results are clamped and validated, then shown as a draft the user can review, customize or regenerate before saving.
+- **AI providers** (`server/src/lib/aiProviders.ts`, `server/src/lib/ai.ts`): a small table of providers. Claude is called through the official SDK and everything else through the OpenAI-compatible chat API. A request uses either the person's linked account (sent in the `X-AI-Provider` and `X-AI-Key` headers) or the server's built-in providers in order. Provider errors are turned into plain messages and never into a 401, which would sign the person out.
+- **AI plans**: one model call with structured JSON output. The schema's `exerciseId` is an enum of library exercises the user has equipment for, so the AI can't invent exercises. Results are clamped and validated, then shown as a draft the user can review, customize or regenerate before saving.
 - **Rule-based plans** (`server/src/lib/generator.ts`): picks a split by days per week (full body, upper/lower, PPL), fills movement slots with equipment-appropriate exercises, adds focus-muscle work, and sets sets, reps and rest by goal and experience. Endurance goals get easy, interval, tempo and long runs plus strength days.
 
 ### API overview
@@ -102,7 +110,8 @@ cd mobile && npm run typecheck
 | GET, POST | `/schedule` | List bookings in a date range; book a workout on one or more dates |
 | PUT, DELETE | `/schedule/:id` | Move / edit / remove a booking |
 | GET, POST, DELETE | `/metrics/body` | Body weight log |
-| GET | `/coach/status` | Whether an AI provider is configured |
+| GET | `/coach/status` | What will answer AI requests (built-in coach or a linked account) and which providers can be linked |
+| POST | `/coach/verify` | Check a person's own API key before the app saves it |
 | POST | `/coach/chat` | AI coach chat (profile + plan aware) |
 
 ## Going to production
