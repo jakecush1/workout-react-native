@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { AuthProvider, useAuth } from "../lib/auth";
 import { loadActiveWorkout } from "../lib/activeWorkout";
+import { loadAiSettings } from "../lib/aiSettings";
 import { Loading } from "../components/ui";
 import { colors } from "../lib/theme";
 
@@ -15,6 +16,7 @@ const queryClient = new QueryClient({
 export default function RootLayout() {
   useEffect(() => {
     void loadActiveWorkout();
+    void loadAiSettings();
   }, []);
   return (
     <SafeAreaProvider>
@@ -61,6 +63,7 @@ function RootNavigator() {
         <Stack.Screen name="exercise-picker" options={{ title: "Add exercises", presentation: "modal" }} />
         <Stack.Screen name="body-weight" options={{ title: "Body weight" }} />
         <Stack.Screen name="coach" options={{ title: "AI Coach" }} />
+        <Stack.Screen name="ai-settings" options={{ title: "AI coach" }} />
         <Stack.Screen name="schedule/new" options={{ title: "Schedule workouts", presentation: "modal" }} />
         <Stack.Screen name="stats" options={{ title: "All-time stats" }} />
         <Stack.Screen name="edit-profile" options={{ title: "Edit profile" }} />

@@ -259,3 +259,16 @@ export interface BodyMetric {
   date: string;
   weightKg: number;
 }
+
+/** GET /coach/status. Servers from before "link your own AI account" only send the first two fields. */
+export interface CoachStatus {
+  /** Whether this request can use AI: a linked account was sent along, or the server has a built-in provider. */
+  available: boolean;
+  /** Label of what will answer, e.g. "Groq (openai/gpt-oss-120b)". */
+  provider: string | null;
+  source?: "user" | "app" | null;
+  /** The free built-in coach, whatever account was sent along. */
+  app?: { available: boolean; provider: string | null };
+  /** Providers this server lets people link with their own API key. */
+  linkable?: { id: string; name: string }[];
+}

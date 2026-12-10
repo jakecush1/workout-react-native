@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { Alert, Switch, Text, View } from "react-native";
 import { useRouter } from "expo-router";
-import { useQuery } from "@tanstack/react-query";
 import { Ionicons } from "@expo/vector-icons";
 import { Button, Card, Chip, ChipGroup, Field, OptionCard, Row, Screen, SectionTitle, Small } from "../../components/ui";
 import { WeekdayPicker, sortWeekdays } from "../../components/WeekdayPicker";
 import { api, errorMessage } from "../../lib/api";
+import { aiHeaders } from "../../lib/aiSettings";
 import { useUser } from "../../lib/auth";
+import { useCoachStatus } from "../../lib/useCoachStatus";
 import { DEFAULT_WEEKDAYS, EQUIPMENT, EXPERIENCE, GOALS, MUSCLES } from "../../lib/labels";
 import { draftHolder } from "../../lib/pickers";
 import { assistantAnswers } from "../../lib/assistantAnswers";
@@ -27,8 +28,9 @@ const LOADING_LINES = [
 export default function Assistant() {
   const user = useUser();
   const router = useRouter();
-  const health = useQuery({ queryKey: ["health"], queryFn: () => api.get<{ ok: boolean; ai: boolean; provider: string | null }>("/health") });
-  const aiReady = health.data?.ai ?? false;
+  // Follows the AI coach settings: the free built-in coach, or the account this person linked.
+  const status = useCoachStatus();
+  const aiReady = status.data?.available ?? false;
 
   const [step, setStep] = useState(0);
   const [q, setQ] = useState<Questionnaire>(() => ({
@@ -61,7 +63,11 @@ export default function Assistant() {
     try {
       const body = { ...q, preferredWeekdays: sortWeekdays(q.preferredWeekdays), useAI: q.useAI && aiReady };
       // The AI coach can take up to a couple of minutes.
-      const res = await api.post<{ draft: PlanDraft; notice: string | null }>("/plans/generate", body, 180_000);
+      const res = await api.post<{ draft: PlanDraft; notice: string | null }>("/plans/generate", body, {
+        timeoutMs: 180_000,
+        // The linked account only goes along when the AI is actually asked to build the plan.
+        headers: body.useAI ? aiHeaders() : {},
+      });
       draftHolder.draft = res.draft;
       draftHolder.notice = res.notice;
       assistantAnswers.current = body;
@@ -187,8 +193,8 @@ export default function Assistant() {
                 <Text style={{ fontWeight: "700", fontSize: 16, color: colors.text }}>Use AI coach</Text>
                 <Small>
                   {aiReady
-                    ? `Personalizes the plan using your profile and notes. Takes up to a minute. Powered by ${health.data?.provider ?? "AI"}.`
-                    : "Not set up on this server. We'll use our built-in plan generator instead."}
+                    ? `Personalizes the plan using your profile and notes. Takes up to a minute. Powered by ${status.data?.provider ?? "AI"}.`
+                    : "Not available right now. We'll use our built-in plan generator instead. You can link your own AI account in Profile > AI coach."}
                 </Small>
               </View>
               <Switch value={q.useAI && aiReady} disabled={!aiReady} onValueChange={(v) => set("useAI", v)} trackColor={{ true: colors.info }} />

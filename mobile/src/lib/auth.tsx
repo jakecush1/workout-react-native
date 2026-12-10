@@ -5,6 +5,7 @@ import { api, setAuthToken, setUnauthorizedHandler } from "./api";
 import type { User } from "./types";
 import { clearReminders } from "./reminders";
 import { clearActiveWorkout } from "./activeWorkout";
+import { clearAiSettings } from "./aiSettings";
 
 const TOKEN_KEY = "auth-token";
 
@@ -30,6 +31,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAuthToken(null);
     setUser(null);
     queryClient.clear();
+    // A linked AI key belongs to this account: wipe it so the next account on this phone can't use it.
+    await clearAiSettings();
     await clearReminders();
     await clearActiveWorkout();
   }, [queryClient]);

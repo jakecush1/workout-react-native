@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Ionicons } from "@expo/vector-icons";
 import { Button, Card, Chip, ChipGroup, Row, Screen, SectionTitle, Small, Stepper } from "../../components/ui";
 import { API_URL, api, errorMessage } from "../../lib/api";
+import { PROVIDER_COPY, useAiSettings } from "../../lib/aiSettings";
 import { useAuth, useUser } from "../../lib/auth";
 import { EQUIPMENT_LABEL, EXPERIENCE, GOAL_LABEL } from "../../lib/labels";
 import { getReminderSettings, requestReminderPermission, saveReminderSettings, scheduleReminders, type ReminderSettings } from "../../lib/reminders";
@@ -20,6 +21,7 @@ export default function Profile() {
   const router = useRouter();
   const plans = useQuery({ queryKey: ["plans"], queryFn: () => api.get<Plan[]>("/plans") });
   const active = plans.data?.find((p) => p.isActive);
+  const ai = useAiSettings();
   const [reminders, setReminders] = useState<ReminderSettings | null>(null);
 
   useEffect(() => {
@@ -62,6 +64,17 @@ export default function Profile() {
           <InfoRow label="Weight" value={formatWeight(user.weightKg, user.units)} />
         </View>
         <Button title="Edit profile" icon="create-outline" variant="ghost" size="md" onPress={() => router.push("/edit-profile")} />
+      </Card>
+
+      <SectionTitle>AI coach</SectionTitle>
+      <Card onPress={() => router.push("/ai-settings")}>
+        <Row>
+          <Ionicons name="sparkles-outline" size={22} color={colors.primary} />
+          <Text style={{ flex: 1, fontWeight: "700", fontSize: 16, color: colors.text }}>
+            {ai.provider ? `Using your ${PROVIDER_COPY[ai.provider].title} account` : "Free built-in coach"}
+          </Text>
+          <Ionicons name="chevron-forward" size={18} color={colors.faint} />
+        </Row>
       </Card>
 
       <SectionTitle>Reminders</SectionTitle>

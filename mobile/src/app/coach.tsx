@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState, type ComponentRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
-import { useQuery } from "@tanstack/react-query";
+import { Stack, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Chip, ChipGroup, Empty, Loading, Small, tap } from "../components/ui";
+import { Button, Chip, ChipGroup, Empty, ErrorView, IconButton, Loading, Small, tap } from "../components/ui";
 import { api, errorMessage } from "../lib/api";
+import { aiHeaders } from "../lib/aiSettings";
 import { useUser } from "../lib/auth";
+import { useCoachStatus } from "../lib/useCoachStatus";
 import { colors, radius, space } from "../lib/theme";
 
 interface Msg {
@@ -23,11 +25,10 @@ const SUGGESTIONS = [
 
 export default function Coach() {
   const user = useUser();
+  const router = useRouter();
   const insets = useSafeAreaInsets();
-  const status = useQuery({
-    queryKey: ["coachStatus"],
-    queryFn: () => api.get<{ available: boolean; provider: string | null }>("/coach/status"),
-  });
+  // Follows the AI coach settings: the free built-in coach, or the account this person linked.
+  const status = useCoachStatus();
   const [messages, setMessages] = useState<Msg[]>([]);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
@@ -38,16 +39,43 @@ export default function Coach() {
     return () => clearTimeout(t);
   }, [messages.length, sending]);
 
-  if (status.isPending) return <Loading />;
-  if (!status.data?.available) {
+  const openSettings = useCallback(() => router.push("/ai-settings"), [router]);
+  // Set from inside the screen so every state below (loading, error, unavailable, chat) gets the settings button.
+  // Memoised: new options on every render would set the header again on each keystroke in the message box.
+  const header = useMemo(
+    () => (
+      <Stack.Screen
+        options={{ headerRight: () => <IconButton label="AI coach settings" icon="settings-outline" color={colors.primary} onPress={openSettings} /> }}
+      />
+    ),
+    [openSettings],
+  );
+
+  if (status.isPending) {
+    return (
+      <>
+        {header}
+        <Loading />
+      </>
+    );
+  }
+  if (status.isError) {
+    return (
+      <>
+        {header}
+        <ErrorView message={errorMessage(status.error)} onRetry={() => status.refetch()} />
+      </>
+    );
+  }
+  if (!status.data.available) {
     return (
       <View style={{ flex: 1, backgroundColor: colors.bg, padding: space(4) }}>
+        {header}
         <Empty
           icon="chatbubbles-outline"
-          title="AI coach isn't set up yet"
-          body={
-            "Your server needs a free AI provider. Easiest: install Ollama on the computer running the server (ollama.com), run `ollama pull llama3.1:8b`, and restart the server. Groq and Gemini free API keys work too - see the project README."
-          }
+          title="AI coach isn't available yet"
+          body="The free coach isn't switched on for this server yet. You can link your own AI account instead."
+          action={<Button title="AI coach settings" icon="settings-outline" onPress={openSettings} />}
         />
       </View>
     );
@@ -62,7 +90,11 @@ export default function Coach() {
     setMessages([...messages.filter((m) => !m.failed), { role: "user", content }]);
     setSending(true);
     try {
-      const res = await api.post<{ reply: string }>("/coach/chat", { messages: history.map(({ role, content: c }) => ({ role, content: c })) }, 120_000);
+      const res = await api.post<{ reply: string }>(
+        "/coach/chat",
+        { messages: history.map(({ role, content: c }) => ({ role, content: c })) },
+        { timeoutMs: 120_000, headers: aiHeaders() },
+      );
       setMessages((m) => [...m, { role: "assistant", content: res.reply }]);
     } catch (e) {
       setMessages((m) => [...m, { role: "assistant", content: errorMessage(e), failed: true }]);
@@ -77,6 +109,7 @@ export default function Coach() {
       behavior={Platform.OS === "ios" ? "padding" : undefined}
       keyboardVerticalOffset={insets.top + 48}
     >
+      {header}
       <ScrollView
         ref={scrollRef}
         contentContainerStyle={{ padding: space(4), gap: space(2.5), flexGrow: 1 }}
@@ -93,6 +126,7 @@ export default function Coach() {
               <Small style={{ textAlign: "center" }}>
                 Ask me anything about training, your plan, form or recovery. I know your goal and your schedule.
               </Small>
+              {status.data.provider ? <Small style={{ textAlign: "center", color: colors.faint }}>Powered by {status.data.provider}</Small> : null}
             </View>
             <ChipGroup>
               {SUGGESTIONS.map((s) => (

@@ -28,12 +28,20 @@ export class ApiError extends Error {
   constructor(
     public status: number,
     message: string,
+    /** Machine-readable reason from the server when it sends one, e.g. "ai_auth". */
+    public code?: string,
   ) {
     super(message);
   }
 }
 
-async function request<T>(method: string, path: string, body?: unknown, timeoutMs = 30_000): Promise<T> {
+export interface RequestOptions {
+  timeoutMs?: number;
+  /** Extra headers for this one call. The AI endpoints use it for aiHeaders(); nothing is attached globally. */
+  headers?: Record<string, string>;
+}
+
+async function request<T>(method: string, path: string, body?: unknown, { timeoutMs = 30_000, headers }: RequestOptions = {}): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   let res: Response;
@@ -42,6 +50,8 @@ async function request<T>(method: string, path: string, body?: unknown, timeoutM
       method,
       signal: controller.signal,
       headers: {
+        // First, so a caller can never replace the auth header below.
+        ...headers,
         Accept: "application/json",
         ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
         ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
@@ -57,13 +67,15 @@ async function request<T>(method: string, path: string, body?: unknown, timeoutM
   if (res.status === 401 && authToken) onUnauthorized?.();
   if (res.status === 204) return undefined as T;
   const data = await res.json().catch(() => null);
-  if (!res.ok) throw new ApiError(res.status, data?.error ?? `Request failed (${res.status})`);
+  if (!res.ok) throw new ApiError(res.status, data?.error ?? `Request failed (${res.status})`, typeof data?.code === "string" ? data.code : undefined);
   return data as T;
 }
 
 export const api = {
-  get: <T>(path: string) => request<T>("GET", path),
-  post: <T>(path: string, body?: unknown, timeoutMs?: number) => request<T>("POST", path, body ?? {}, timeoutMs),
+  get: <T>(path: string, options?: RequestOptions) => request<T>("GET", path, undefined, options),
+  /** The last argument is either a timeout in ms or an options object. */
+  post: <T>(path: string, body?: unknown, options?: number | RequestOptions) =>
+    request<T>("POST", path, body ?? {}, typeof options === "number" ? { timeoutMs: options } : options),
   put: <T>(path: string, body: unknown) => request<T>("PUT", path, body),
   del: <T = void>(path: string) => request<T>("DELETE", path),
 };
