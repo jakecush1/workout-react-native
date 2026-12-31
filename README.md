@@ -1,6 +1,6 @@
 # RepRise
 
-A workout app for iPhone that also runs in a web browser. You make a training plan, log each workout set by set, and the app keeps you on track with a calendar, reminders, streaks and progress charts. An AI coach can design a plan for you and answer training questions.
+A workout app for iPhone that also runs in a web browser at [ai-workout-web.onrender.com](https://ai-workout-web.onrender.com/). You make a training plan, log each workout set by set, and the app keeps you on track with a calendar, reminders, streaks and progress charts. An AI coach can design a plan for you and answer training questions.
 
 ## What it does
 
@@ -62,7 +62,18 @@ Any Node host with a PostgreSQL database works. This project runs on a [Render](
 - Give it two settings: `DATABASE_URL` (the database's address) and `JWT_SECRET` (a long random string). Add AI keys to turn on the coach (below).
 - Every push to `main` redeploys it. To check it, open `https://your-server.onrender.com/health`: it shows `"ok":true`, and `"ai":true` once an AI key is set. On Render's free plan the server sleeps when idle, so the first request can take a minute.
 
-To put the app itself on TestFlight or in the App Store you need an Apple Developer account; build it with `npx eas-cli@latest build -p ios`.
+## Put the app on TestFlight
+
+You need an Apple Developer account that Xcode is signed in to (Settings > Accounts), CocoaPods (`brew install cocoapods`) and Apple's free Transporter app.
+
+```bash
+cd mobile
+scripts/testflight.sh
+```
+
+It builds the app against the server in `mobile/.env`, signs it and writes `mobile/build/RepRise.ipa`. Drag that file into Transporter and click **Deliver**. Apple takes each build number once, so the script raises `buildNumber` in `mobile/app.json` for the next build. For a new version, change `version` there. If only the signing fails (no internet, or Xcode is signed out), fix that and run `scripts/testflight.sh --sign-only`.
+
+The bundle ID (`ca.jakecushway.reprise`) and the Apple team are in `mobile/app.json`. The privacy policy is `mobile/src/app/privacy.tsx`: the app shows it, and so does the web version at `/privacy`. The help page (`/support`) works the same way. The contact address on both is set in `mobile/src/lib/legal.ts`.
 
 ## The AI coach
 
@@ -73,6 +84,8 @@ To put the app itself on TestFlight or in the App Store you need an Apple Develo
 Every setting and its default is listed in `server/.env.example`. On Gemini's free tier Google may use what is sent to improve its products, and the coach sends the person's name, age, weight and plan.
 
 ## Web version
+
+The live web version is at **[ai-workout-web.onrender.com](https://ai-workout-web.onrender.com/)**. Open it in any browser and sign in with the same account as on the phone.
 
 The same app runs in a browser. Reminders don't work there, and a linked AI key is kept in the browser's storage.
 
@@ -92,7 +105,7 @@ cd mobile && npm run typecheck
 # 251 AI checks against stand-in AI services. Refuses to run against any database but the local one:
 cd server && DATABASE_URL="postgresql://workout:workout@localhost:5433/workout?schema=public" npm run test:ai
 
-# 46 end-to-end checks against the API running on this computer. It creates and deletes a test
+# 49 end-to-end checks against the API running on this computer. It creates and deletes a test
 # account, so only run it while that API uses the local database:
 cd server && npm run test:smoke
 ```
@@ -101,4 +114,5 @@ cd server && npm run test:smoke
 
 - **Sign-in:** email and password. The app keeps a 90-day token in the iPhone Keychain.
 - **Data:** PostgreSQL through Prisma; the tables are in `server/prisma/schema.prisma`. Weights are stored in kg and distances in km, and the app converts to each person's units.
+- **AI permission:** the app asks before it first sends anything to an AI company (`mobile/src/lib/aiConsent.ts`). Apple requires this.
 - **AI:** `server/src/lib/ai.ts` and `aiProviders.ts`. Every AI plan is checked against the exercise library, so the AI can't invent exercises. If the AI fails, the rule-based generator in `server/src/lib/generator.ts` makes the plan and the app says why.

@@ -36,6 +36,9 @@ export default function Welcome() {
       <View style={{ gap: space(3) }}>
         <Button title="Get started" onPress={() => router.push("/register")} />
         <Button title="I already have an account" variant="onDark" onPress={() => router.push("/login")} />
+        <Text accessibilityRole="link" onPress={() => router.push("/privacy")} style={{ color: "#9CA3AF", fontSize: 14, textAlign: "center", paddingVertical: space(2) }}>
+          Privacy policy
+        </Text>
       </View>
     </View>
   );

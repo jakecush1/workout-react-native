@@ -5,6 +5,7 @@ import { api, setAuthToken, setUnauthorizedHandler } from "./api";
 import type { User } from "./types";
 import { clearReminders } from "./reminders";
 import { clearActiveWorkout } from "./activeWorkout";
+import { clearAiConsent } from "./aiConsent";
 import { clearAiSettings } from "./aiSettings";
 
 const TOKEN_KEY = "auth-token";
@@ -32,6 +33,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const clearLocalData = useCallback(async () => {
     queryClient.clear();
     await clearAiSettings();
+    await clearAiConsent();
     await clearReminders();
     await clearActiveWorkout();
   }, [queryClient]);

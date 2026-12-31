@@ -39,3 +39,6 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# TestFlight builds (scripts/testflight.sh)
+/build

@@ -178,6 +178,20 @@ await call("DELETE", `/schedule/${custom.items[0].id}`);
 await call("GET", `/schedule/${custom.items[0].id}`, undefined, [404]);
 check((await call("GET", `/schedule?from=${inDays(0)}&to=${inDays(10)}&tzOffset=${tz}`)).length === 2, "booking removed");
 
+console.log("custom exercises");
+const mine = await call("POST", "/exercises", { name: "Sled Drag", primaryMuscle: "quads" }, [201]);
+const renamed = await call("PUT", `/exercises/${mine.id}`, { name: "Sled Pull", primaryMuscle: "hamstrings" });
+check(renamed.name === "Sled Pull" && renamed.primaryMuscle === "hamstrings" && renamed.equipment === mine.equipment, "custom exercise edited");
+await call("PUT", "/exercises/barbell-curl", { name: "Nope" }, [404]);
+check(true, "library exercises can't be edited");
+const usesMine = await call("POST", "/plans", { name: "Sled", activate: false, days: [{ name: "A", exercises: [{ exerciseId: mine.id, sets: 3, reps: "10", restSec: 60 }, { exerciseId: "barbell-curl", sets: 3, reps: "10", restSec: 60 }] }] }, [201]);
+await call("DELETE", `/exercises/${mine.id}`, undefined, [409]);
+check(true, "deleting an exercise that is in a plan asks first");
+await call("DELETE", `/exercises/${mine.id}?force=1`, undefined, [204]);
+const afterDelete = await call("GET", `/plans/${usesMine.id}`);
+check(afterDelete.days[0].exercises.length === 1, "forced delete takes the exercise out of plans");
+await call("DELETE", `/plans/${usesMine.id}`, undefined, [200, 204]);
+
 console.log("all-time stats");
 const all = await call("GET", `/progress/alltime?tzOffset=${tz}`);
 check(all.totals.workouts === 3 && all.totals.sets === 6 && all.totals.volumeKg === 960 + 935 + 600, "all-time totals");

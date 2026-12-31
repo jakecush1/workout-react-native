@@ -3,9 +3,9 @@ import { FlatList, Pressable, ScrollView, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Ionicons } from "@expo/vector-icons";
-import { Button, Card, Chip, ChipGroup, ErrorView, Field, Loading, tap } from "../components/ui";
+import { Button, Card, Chip, ChipGroup, ErrorView, Field, IconButton, Loading, tap } from "../components/ui";
 import { MuscleDiagram } from "../components/MuscleDiagram";
-import { api, errorMessage } from "../lib/api";
+import { api, ApiError, errorMessage } from "../lib/api";
 import { MUSCLES, MUSCLE_LABEL } from "../lib/labels";
 import { exercisePicker } from "../lib/pickers";
 import type { Exercise, ExerciseType, MuscleGroup } from "../lib/types";
@@ -20,6 +20,7 @@ export default function ExercisePicker() {
   const [muscle, setMuscle] = useState<MuscleGroup | null>(null);
   const [selected, setSelected] = useState<Exercise[]>([]);
   const [creating, setCreating] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -73,6 +74,26 @@ export default function ExercisePicker() {
         }
         renderItem={({ item }) => {
           const on = selected.some((s) => s.id === item.id);
+          if (editingId === item.id) {
+            return (
+              <CustomExerciseForm
+                existing={item}
+                initialName={item.name}
+                onCreated={(ex) => {
+                  setEditingId(null);
+                  setSelected((s) => s.map((x) => (x.id === ex.id ? ex : x)));
+                  // Plans, history and charts all show the exercise's name.
+                  void qc.invalidateQueries();
+                }}
+                onDeleted={() => {
+                  setEditingId(null);
+                  setSelected((s) => s.filter((x) => x.id !== item.id));
+                  void qc.invalidateQueries();
+                }}
+                onCancel={() => setEditingId(null)}
+              />
+            );
+          }
           return (
             <Pressable onPress={() => toggle(item)} style={{ flexDirection: "row", alignItems: "center", gap: space(3), backgroundColor: colors.card, padding: space(3), borderRadius: 14, borderWidth: 2, borderColor: on ? colors.primary : "transparent" }}>
               <MuscleDiagram primary={item.primaryMuscle} secondary={item.secondaryMuscles} size={42} />
@@ -83,6 +104,7 @@ export default function ExercisePicker() {
                   {item.ownerId ? " · custom" : ""}
                 </Text>
               </View>
+              {item.ownerId ? <IconButton label={`Edit ${item.name}`} icon="create-outline" size={20} color={colors.muted} onPress={() => setEditingId(item.id)} /> : null}
               <Ionicons name={on ? "checkmark-circle" : "add-circle-outline"} size={26} color={on ? colors.primary : colors.faint} />
             </Pressable>
           );
@@ -95,25 +117,68 @@ export default function ExercisePicker() {
   );
 }
 
-function CustomExerciseForm({ initialName, onCreated, onCancel }: { initialName: string; onCreated: (e: Exercise) => void; onCancel: () => void }) {
+/** Create a custom exercise, or (given `existing`) rename, change or delete one. */
+function CustomExerciseForm({
+  initialName,
+  existing,
+  onCreated,
+  onDeleted,
+  onCancel,
+}: {
+  initialName: string;
+  existing?: Exercise;
+  onCreated: (e: Exercise) => void;
+  onDeleted?: () => void;
+  onCancel: () => void;
+}) {
   const [name, setName] = useState(initialName);
-  const [muscle, setMuscle] = useState<MuscleGroup>("chest");
-  const [type, setType] = useState<ExerciseType>("STRENGTH");
+  const [muscle, setMuscle] = useState<MuscleGroup>(existing?.primaryMuscle ?? "chest");
+  const [type, setType] = useState<ExerciseType>(existing?.type ?? "STRENGTH");
   const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const save = async () => {
     if (!name.trim()) return Alert.alert("Name your exercise");
     setSaving(true);
     try {
-      onCreated(await api.post<Exercise>("/exercises", { name: name.trim(), primaryMuscle: muscle, type, equipment: type === "CARDIO" ? "none" : "bodyweight" }));
+      const body = { name: name.trim(), primaryMuscle: muscle, type };
+      const defaultEquipment = type === "CARDIO" ? "none" : "bodyweight";
+      onCreated(
+        existing
+          ? await api.put<Exercise>(`/exercises/${existing.id}`, { ...body, equipment: type === existing.type ? existing.equipment : defaultEquipment })
+          : await api.post<Exercise>("/exercises", { ...body, equipment: defaultEquipment }),
+      );
     } catch (e) {
       setSaving(false);
-      Alert.alert("Couldn't create exercise", errorMessage(e));
+      Alert.alert(existing ? "Couldn't save exercise" : "Couldn't create exercise", errorMessage(e));
     }
   };
+  const remove = async (force: boolean) => {
+    if (!existing) return;
+    setDeleting(true);
+    try {
+      await api.del(`/exercises/${existing.id}${force ? "?force=1" : ""}`);
+      onDeleted?.();
+    } catch (e) {
+      setDeleting(false);
+      // In use: the server says where, and we ask once more before removing it from there too.
+      if (!force && e instanceof ApiError && e.status === 409) {
+        return Alert.alert("Delete it everywhere?", `${e.message} This can't be undone.`, [
+          { text: "Cancel", style: "cancel" },
+          { text: "Delete everywhere", style: "destructive", onPress: () => void remove(true) },
+        ]);
+      }
+      Alert.alert("Couldn't delete exercise", errorMessage(e));
+    }
+  };
+  const confirmDelete = () =>
+    Alert.alert(`Delete ${existing?.name}?`, undefined, [
+      { text: "Cancel", style: "cancel" },
+      { text: "Delete", style: "destructive", onPress: () => void remove(false) },
+    ]);
   return (
-    <Card style={{ marginTop: space(2), gap: space(3) }}>
-      <Text style={{ fontWeight: "800", fontSize: 16, color: colors.text }}>New custom exercise</Text>
-      <Field placeholder="Exercise name" value={name} onChangeText={setName} autoFocus />
+    <Card style={{ marginTop: existing ? 0 : space(2), gap: space(3) }}>
+      <Text style={{ fontWeight: "800", fontSize: 16, color: colors.text }}>{existing ? "Edit exercise" : "New custom exercise"}</Text>
+      <Field placeholder="Exercise name" value={name} onChangeText={setName} autoFocus maxLength={60} />
       <ChipGroup>
         {(["STRENGTH", "CARDIO", "MOBILITY"] as const).map((t) => (
           <Chip key={t} label={t.charAt(0) + t.slice(1).toLowerCase()} selected={type === t} onPress={() => setType(t)} />
@@ -126,8 +191,9 @@ function CustomExerciseForm({ initialName, onCreated, onCancel }: { initialName:
       </ChipGroup>
       <View style={{ flexDirection: "row", gap: space(2) }}>
         <Button title="Cancel" variant="ghost" size="md" style={{ flex: 1 }} onPress={onCancel} />
-        <Button title="Create" size="md" style={{ flex: 1 }} onPress={save} loading={saving} />
+        <Button title={existing ? "Save" : "Create"} size="md" style={{ flex: 1 }} onPress={save} loading={saving} />
       </View>
+      {existing && <Button title="Delete exercise" icon="trash-outline" variant="ghost" size="md" onPress={confirmDelete} loading={deleting} />}
     </Card>
   );
 }

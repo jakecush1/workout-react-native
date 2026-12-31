@@ -6,6 +6,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { Badge, Button, Card, ErrorView, Field, Loading, OptionCard, Row, Screen, SectionTitle, Small } from "../components/ui";
 import { api, errorMessage } from "../lib/api";
 import { PROVIDER_COPY, aiHeadersFor, isAiProviderId, linkProvider, looksLikeApiKey, selectProvider, unlinkProvider, useAiSettings, type AiProviderId } from "../lib/aiSettings";
+import { clearAiConsent, useAiConsent } from "../lib/aiConsent";
 import type { CoachStatus } from "../lib/types";
 import { colors, space } from "../lib/theme";
 import { Alert } from "../lib/alert";
@@ -16,6 +17,7 @@ const HERE = Platform.OS === "web" ? "in this browser" : "on this phone";
 
 export default function AiSettings() {
   const ai = useAiSettings();
+  const sharing = useAiConsent();
   const qc = useQueryClient();
   // No AI headers on purpose: this asks what the built-in coach is and which providers can be linked.
   const status = useQuery({ queryKey: ["coachStatus", "app"], queryFn: () => api.get<CoachStatus>("/coach/status") });
@@ -116,6 +118,14 @@ export default function AiSettings() {
           </Row>
         </Card>
       )}
+
+      <SectionTitle>Sharing with AI</SectionTitle>
+      <Small>
+        {sharing
+          ? "You allowed the coach to send your profile, plan, recent workouts and messages to the AI service that answers."
+          : "Nothing is sent to an AI service until you allow it. You are asked the first time you use the coach."}
+      </Small>
+      {sharing && <Button title="Withdraw permission" icon="hand-left-outline" variant="ghost" size="sm" style={{ alignSelf: "flex-start" }} onPress={() => void clearAiConsent()} />}
 
       {stranded.map((id) => (
         <View key={id} style={{ gap: space(2) }}>

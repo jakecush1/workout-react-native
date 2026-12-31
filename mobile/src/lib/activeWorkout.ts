@@ -76,7 +76,7 @@ export const newId = () => `${Date.now().toString(36)}-${(idCounter++).toString(
 
 /** Runs, rows, rides: log time + distance. Planks and holds: log seconds. Everything else: weight × reps. */
 export function modeFor(exercise: Exercise, durationSec: number | null): InputMode {
-  if (exercise.type === "CARDIO" && (exercise.equipment === "none" || exercise.equipment === "machine")) return "cardio";
+  if (isCardio(exercise)) return "cardio";
   if (durationSec) return "timed";
   return "weights";
 }
@@ -129,6 +129,35 @@ export function buildActiveExercise(
     previous,
   };
   return { ...base, sets: Array.from({ length: Math.max(1, input.sets) }, (_, i) => prefilledSet(base, i, units)) };
+}
+
+/** Is this a run/row/ride that always logs time + distance? Those can't be switched to reps. */
+export function isCardio(exercise: Exercise) {
+  return exercise.type === "CARDIO" && (exercise.equipment === "none" || exercise.equipment === "machine");
+}
+
+export const DEFAULT_TIMED_SEC = 30;
+
+/** Flip an exercise between counting reps and holding for time, mid-workout. */
+export function switchMode(ex: ActiveExercise, mode: "weights" | "timed"): ActiveExercise {
+  if (ex.mode === "cardio" || ex.mode === mode) return ex;
+  const targetDurationSec = mode === "timed" ? (ex.targetDurationSec ?? DEFAULT_TIMED_SEC) : null;
+  // Timed plan entries carry a placeholder "1" for reps.
+  const targetReps = mode === "weights" && ex.targetReps.trim() === "1" ? "10" : ex.targetReps;
+  const numericTarget = /^\d+$/.test(targetReps) ? targetReps : "";
+  return {
+    ...ex,
+    mode,
+    targetDurationSec,
+    targetReps,
+    sets: ex.sets.map((s) => {
+      if (mode === "timed") {
+        // A set only stays ticked if it already has a time to save.
+        return s.seconds ? s : { ...s, seconds: String(targetDurationSec), done: false };
+      }
+      return s.reps ? s : { ...s, reps: numericTarget, done: false };
+    }),
+  };
 }
 
 export function addSet(ex: ActiveExercise, units: Units): ActiveExercise {

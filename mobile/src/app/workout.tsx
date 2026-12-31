@@ -15,6 +15,8 @@ import {
   addSet,
   buildActiveExercise,
   clearActiveWorkout,
+  isCardio,
+  switchMode,
   toWorkoutPayload,
   type ActiveExercise,
   type ActiveWorkout,
@@ -87,7 +89,7 @@ export default function WorkoutScreen() {
         // Pre-fill is a nicety; carry on without it.
       }
       const added = picked.map((ex) => {
-        const cardio = ex.type === "CARDIO" && (ex.equipment === "none" || ex.equipment === "machine");
+        const cardio = isCardio(ex);
         return buildActiveExercise(
           { exercise: ex, sets: cardio ? 1 : 3, reps: "10", restSec: cardio ? 0 : 90, durationSec: cardio ? 1200 : null, distanceKm: null, notes: "" },
           last[ex.id]?.sets ?? null,
@@ -184,6 +186,7 @@ export default function WorkoutScreen() {
             onChangeSet={(id, patch) => updateExercise(ex.key, (e) => ({ ...e, sets: e.sets.map((s) => (s.id === id ? { ...s, ...patch } : s)) }))}
             onAddSet={() => updateExercise(ex.key, (e) => addSet(e, user.units))}
             onRemoveSet={() => updateExercise(ex.key, (e) => ({ ...e, sets: e.sets.slice(0, -1) }))}
+            onSwitchMode={() => updateExercise(ex.key, (e) => switchMode(e, e.mode === "timed" ? "weights" : "timed"))}
             onRemove={() => update((w) => ({ ...w, exercises: w.exercises.filter((e) => e.key !== ex.key) }))}
           />
         ))}
@@ -219,9 +222,11 @@ function Elapsed({ since }: { since: string }) {
 function previousLabel(ex: ActiveExercise, units: Units) {
   if (!ex.previous?.length) return null;
   if (ex.mode === "weights") {
-    return ex.previous.map((s) => (s.weightKg ? `${toDisplayWeight(s.weightKg, units)}×${s.reps ?? "?"}` : `${s.reps ?? "?"} reps`)).join(", ");
+    // Skip sets logged as time (the exercise may have been timed last time).
+    const counted = ex.previous.filter((s) => s.reps != null || s.weightKg);
+    return counted.map((s) => (s.weightKg ? `${toDisplayWeight(s.weightKg, units)}×${s.reps ?? "?"}` : `${s.reps ?? "?"} reps`)).join(", ") || null;
   }
-  if (ex.mode === "timed") return ex.previous.map((s) => formatDuration(s.durationSec)).join(", ");
+  if (ex.mode === "timed") return ex.previous.filter((s) => s.durationSec).map((s) => formatDuration(s.durationSec)).join(", ") || null;
   return ex.previous.map((s) => [s.durationSec ? formatDuration(s.durationSec) : null, s.distanceKm ? formatDistance(s.distanceKm, units) : null].filter(Boolean).join(" · ")).join(", ");
 }
 
@@ -233,6 +238,7 @@ function ExerciseCard({
   onChangeSet,
   onAddSet,
   onRemoveSet,
+  onSwitchMode,
   onRemove,
 }: {
   ex: ActiveExercise;
@@ -242,6 +248,7 @@ function ExerciseCard({
   onChangeSet: (id: string, patch: Partial<LoggedSet>) => void;
   onAddSet: () => void;
   onRemoveSet: () => void;
+  onSwitchMode: () => void;
   onRemove: () => void;
 }) {
   const allDone = ex.sets.length > 0 && ex.sets.every((s) => s.done);
@@ -323,6 +330,13 @@ function ExerciseCard({
         </View>
       ))}
 
+      {ex.mode !== "cardio" && (
+        <Row gap={2} style={{ marginTop: space(1) }}>
+          <Small style={{ flex: 1 }}>Track by</Small>
+          <Chip label="Reps" icon="repeat" selected={ex.mode === "weights"} onPress={() => ex.mode !== "weights" && onSwitchMode()} />
+          <Chip label="Time" icon="timer-outline" selected={ex.mode === "timed"} onPress={() => ex.mode !== "timed" && onSwitchMode()} />
+        </Row>
+      )}
       <Row gap={2} style={{ marginTop: space(1) }}>
         <Button title="Add set" icon="add" variant="ghost" size="sm" style={{ flex: 1 }} onPress={onAddSet} />
         {ex.sets.length > 1 && <Button title="Remove set" icon="remove" variant="ghost" size="sm" style={{ flex: 1 }} onPress={onRemoveSet} />}

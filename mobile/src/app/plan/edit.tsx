@@ -9,6 +9,7 @@ import { draftHolder, exercisePicker } from "../../lib/pickers";
 import type { Exercise, Plan, PlanDay, PlanDraft, PlanExercise } from "../../lib/types";
 import { colors, radius, space } from "../../lib/theme";
 import { Alert } from "../../lib/alert";
+import { DEFAULT_TIMED_SEC, isCardio } from "../../lib/activeWorkout";
 
 type EditDay = PlanDay & { key: string };
 let keySeq = 0;
@@ -18,7 +19,7 @@ const k = () => `d${keySeq++}`;
 const HOLDS = new Set(["plank", "side-plank", "wall-sit", "hollow-hold", "long-lever-plank"]);
 
 function defaultsFor(ex: Exercise): Omit<PlanExercise, "exercise" | "exerciseId"> {
-  if (ex.type === "CARDIO" && (ex.equipment === "none" || ex.equipment === "machine")) {
+  if (isCardio(ex)) {
     return { sets: 1, reps: "1", restSec: 0, durationSec: 20 * 60, distanceKm: null, notes: "" };
   }
   if (HOLDS.has(ex.id)) {
@@ -161,6 +162,12 @@ export default function EditPlan() {
                   <IconButton label="Move down" icon="chevron-down" size={18} color={i === d.exercises.length - 1 ? colors.border : colors.muted} onPress={() => moveEx(d.key, i, 1)} />
                   <IconButton label="Remove" icon="close" size={18} color={colors.danger} onPress={() => updateDay(d.key, { exercises: d.exercises.filter((_, j) => j !== i) })} />
                 </Row>
+                {!isCardio(e.exercise) && (
+                  <Row gap={2}>
+                    <Chip label="Reps" icon="repeat" selected={!timed} onPress={() => timed && updateEx(d.key, i, { durationSec: null, reps: e.reps.trim() === "1" ? "10" : e.reps })} />
+                    <Chip label="Timed" icon="timer-outline" selected={timed} onPress={() => !timed && updateEx(d.key, i, { durationSec: DEFAULT_TIMED_SEC })} />
+                  </Row>
+                )}
                 <Row gap={3} style={{ flexWrap: "wrap" }}>
                   <View style={{ gap: 4 }}>
                     <Small>Sets</Small>
@@ -189,7 +196,7 @@ export default function EditPlan() {
 
       {days.length < 7 && <Button title="Add a day" icon="add-circle-outline" variant="ghost" onPress={addDay} />}
       <SectionTitle>Tip</SectionTitle>
-      <Small>Reps can be a number, a range like 8-12, or AMRAP (as many reps as possible).</Small>
+      <Small>Reps can be a number, a range like 8-12, or AMRAP (as many reps as possible). Pick Timed for exercises you hold or do for time, like planks or wall sits.</Small>
     </Screen>
   );
 }

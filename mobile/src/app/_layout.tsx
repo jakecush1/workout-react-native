@@ -1,10 +1,11 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { AuthProvider, useAuth } from "../lib/auth";
 import { loadActiveWorkout } from "../lib/activeWorkout";
+import { loadAiConsent } from "../lib/aiConsent";
 import { loadAiSettings } from "../lib/aiSettings";
 import { AlertHost } from "../components/AlertHost";
 import { Loading } from "../components/ui";
@@ -18,6 +19,7 @@ export default function RootLayout() {
   useEffect(() => {
     void loadActiveWorkout();
     void loadAiSettings();
+    void loadAiConsent();
   }, []);
   return (
     <SafeAreaProvider>
@@ -34,7 +36,7 @@ export default function RootLayout() {
 
 function RootNavigator() {
   const { loading, user } = useAuth();
-  if (loading) return <Loading />;
+  if (loading) return <Starting />;
   const signedIn = !!user;
   const ready = signedIn && user.onboarded;
 
@@ -50,6 +52,8 @@ function RootNavigator() {
       }}
     >
       <Stack.Screen name="index" options={{ headerShown: false }} />
+      <Stack.Screen name="privacy" options={{ title: "Privacy policy" }} />
+      <Stack.Screen name="support" options={{ title: "Help" }} />
       <Stack.Protected guard={ready} redirectTo={signedIn ? "/onboarding" : "/welcome"}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="plan/new" options={{ title: "New plan" }} />
@@ -74,10 +78,20 @@ function RootNavigator() {
         <Stack.Screen name="onboarding" options={{ title: "Your profile", headerBackVisible: false }} />
       </Stack.Protected>
       <Stack.Protected guard={!signedIn} redirectTo="/">
-        <Stack.Screen name="welcome" options={{ headerShown: false }} />
+        <Stack.Screen name="welcome" options={{ headerShown: false, statusBarStyle: "light" }} />
         <Stack.Screen name="login" options={{ title: "Sign in" }} />
         <Stack.Screen name="register" options={{ title: "Create account" }} />
       </Stack.Protected>
     </Stack>
   );
+}
+
+/** The first screen while the saved sign-in is checked. Explains the wait when the server has to wake up. */
+function Starting() {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setSlow(true), 5000);
+    return () => clearTimeout(t);
+  }, []);
+  return <Loading label={slow ? "Waking up the server. This can take up to a minute." : undefined} />;
 }

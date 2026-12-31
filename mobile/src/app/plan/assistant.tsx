@@ -5,6 +5,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { Button, Card, Chip, ChipGroup, Field, OptionCard, Row, Screen, SectionTitle, Small } from "../../components/ui";
 import { WeekdayPicker, sortWeekdays } from "../../components/WeekdayPicker";
 import { api, errorMessage } from "../../lib/api";
+import { ensureAiConsent } from "../../lib/aiConsent";
 import { aiHeaders } from "../../lib/aiSettings";
 import { useUser } from "../../lib/auth";
 import { useCoachStatus } from "../../lib/useCoachStatus";
@@ -59,10 +60,13 @@ export default function Assistant() {
     set("focusMuscles", q.focusMuscles.includes(m) ? q.focusMuscles.filter((x) => x !== m) : [...q.focusMuscles, m]);
 
   const build = async () => {
+    // Without permission the plan is still made, by the standard generator.
+    const useAI = q.useAI && aiReady && (await ensureAiConsent(status.data));
+    if (useAI !== q.useAI) set("useAI", useAI);
     setBuilding(true);
     setLine(0);
     try {
-      const body = { ...q, preferredWeekdays: sortWeekdays(q.preferredWeekdays), useAI: q.useAI && aiReady };
+      const body = { ...q, preferredWeekdays: sortWeekdays(q.preferredWeekdays), useAI };
       // The AI coach can take up to a couple of minutes.
       const res = await api.post<{ draft: PlanDraft; notice: string | null }>("/plans/generate", body, {
         timeoutMs: 180_000,

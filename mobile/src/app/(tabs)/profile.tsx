@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Linking, Switch, Text, View } from "react-native";
 import { useRouter } from "expo-router";
+import Constants from "expo-constants";
 import { useQuery } from "@tanstack/react-query";
 import { Ionicons } from "@expo/vector-icons";
 import { Button, Card, Chip, ChipGroup, Row, Screen, SectionTitle, Small, Stepper } from "../../components/ui";
@@ -136,7 +137,10 @@ export default function Profile() {
           ])
         }
       />
-      <Small style={{ textAlign: "center" }}>Server: {API_URL}</Small>
+      <Button title="Help" variant="ghost" icon="help-circle-outline" onPress={() => router.push("/support")} />
+      <Button title="Privacy policy" variant="ghost" icon="shield-checkmark-outline" onPress={() => router.push("/privacy")} />
+      <Small style={{ textAlign: "center" }}>RepRise {Constants.expoConfig?.version}</Small>
+      {__DEV__ && <Small style={{ textAlign: "center" }}>Server: {API_URL}</Small>}
     </Screen>
   );
 }

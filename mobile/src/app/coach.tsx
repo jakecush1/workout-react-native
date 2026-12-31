@@ -5,6 +5,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button, Chip, ChipGroup, Empty, ErrorView, IconButton, Loading, Small, tap } from "../components/ui";
 import { api, errorMessage } from "../lib/api";
+import { ensureAiConsent } from "../lib/aiConsent";
 import { aiHeaders } from "../lib/aiSettings";
 import { useUser } from "../lib/auth";
 import { useCoachStatus } from "../lib/useCoachStatus";
@@ -97,6 +98,7 @@ export default function Coach() {
     const content = text.trim();
     if (!content || sending) return;
     tap();
+    if (!(await ensureAiConsent(status.data))) return;
     setInput("");
     const history = [...messages.filter((m) => !m.failed), { role: "user" as const, content }];
     setMessages([...messages.filter((m) => !m.failed), { role: "user", content }]);
@@ -172,7 +174,7 @@ export default function Coach() {
           </View>
         )}
         {messages.length > 0 && (
-          <Small style={{ textAlign: "center", marginTop: space(2) }}>AI advice - double-check anything important.</Small>
+          <Small style={{ textAlign: "center", marginTop: space(2) }}>AI can be wrong and is not medical advice. Check with a doctor about pain, injuries or health conditions.</Small>
         )}
       </ScrollView>
       <View

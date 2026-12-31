@@ -51,7 +51,8 @@ export function Screen({
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <ScrollView
-        contentInsetAdjustmentBehavior="automatic"
+        // Tab screens leave room for the notch themselves (paddingTop below); iOS would add it a second time.
+        contentInsetAdjustmentBehavior={tabRoot ? "never" : "automatic"}
         // iOS: make room for the keyboard and scroll the focused field into view.
         automaticallyAdjustKeyboardInsets
         keyboardShouldPersistTaps="handled"

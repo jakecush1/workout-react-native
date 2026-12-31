@@ -36,12 +36,13 @@ export class ApiError extends Error {
 }
 
 export interface RequestOptions {
+  /** Default 75 seconds: on a free host the server sleeps when idle and needs up to a minute to wake. */
   timeoutMs?: number;
   /** Extra headers for this one call. The AI endpoints use it for aiHeaders(); nothing is attached globally. */
   headers?: Record<string, string>;
 }
 
-async function request<T>(method: string, path: string, body?: unknown, { timeoutMs = 30_000, headers }: RequestOptions = {}): Promise<T> {
+async function request<T>(method: string, path: string, body?: unknown, { timeoutMs = 75_000, headers }: RequestOptions = {}): Promise<T> {
   const controller = new AbortController();
   // Remembered here because the error thrown for an aborted request isn't the same everywhere:
   // browsers call it an AbortError, the fetch built into the phone app doesn't.
@@ -65,7 +66,7 @@ async function request<T>(method: string, path: string, body?: unknown, { timeou
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
   } catch {
-    throw new ApiError(0, timedOut ? "The request timed out. Please try again." : `Can't reach the server at ${API_URL}. Is it running?`);
+    throw new ApiError(0, timedOut ? "The request timed out. Please try again." : __DEV__ ? `Can't reach the server at ${API_URL}. Is it running?` : "Can't reach RepRise. Check your internet connection and try again.");
   } finally {
     clearTimeout(timer);
   }
